@@ -1,0 +1,75 @@
+scene: Main
+objects:
+  - id: 1
+    parent: 0
+    name: CAMERA
+    pos: 0 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: CameraComponent
+      - type: FitPerspectiveProjection
+        referenceResolution: 1920 960
+        fov: 20
+        fovAxis: Vertical
+  - id: 2
+    parent: 0
+    name: ROOT
+    pos: 0 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: LayoutBox
+        sprite: 29c346810edf4705b79e1dfa883ee5c1
+        width: 1040
+        height: 540
+        fitScreen: true
+        spriteFit: Cover
+  - id: 4
+    parent: 6
+    name: GameObject
+    pos: -460 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: LayoutBox
+        sprite: e5c83cc3ee294b1c91a2c854dd44c64d
+        width: 919
+        height: 918
+        anchoredPos: -459.5 0
+  - id: 5
+    parent: 6
+    name: GameObject (1)
+    pos: 460 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: LayoutBox
+        sprite: e5c83cc3ee294b1c91a2c854dd44c64d
+        width: 919
+        height: 918
+        anchoredPos: 459.5 0
+        spriteFlipX: true
+  - id: 6
+    parent: 2
+    name: GameObject (2)
+    pos: 0 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: LayoutBox
+        anchoredPos: 0 120
+  - id: 3
+    parent: 2
+    name: ISTAKA
+    pos: 0 0 0
+    rot: 0 0 0
+    scale: 1 1 1
+    components:
+      - type: LayoutBox
+        sprite: 10e4bcafd0a54b7890de468f499b04bd
+        width: 1519
+        height: 368
+        anchorMin: 0.5 1
+        pivot: 0.5 1
+        anchorMax: 0.5 1
