@@ -1,5 +1,55 @@
 # DigitoyEngine R&D (game_rd)
 
+## MODÜL-BINDING (FAZ 2): EDİTÖR INSPECTOR + RPC `@bind` (2026-11-10)
+- TEK YAZIM YOLU: [EditorScene.SetBindSpec/ApplyBindSpecOp](../editor/EditorScene.cs) — `<alan>@bind` prop'unu doc'a
+  yazar, canlı `Bindings.Bind/Unbind` yapar, kaldırırken şema alanının doc değerini geri uygular; undo'lu
+  ([BindSpecOp](../editor/BindUndoOps.cs), `Sealed` → her değişiklik ayrı adım). Inspector ve RPC bunu paylaşır.
+- INSPECTOR: her component altında "Bindings ← CtxType" bölümü ([InspectorPanel.Bind.cs](../editor/InspectorPanel.Bind.cs)):
+  kaynak combo + format kutusu + x; "+ Bind" → hedef combo (bağsız şema alanları + Active/Enabled) → kaynak combo
+  (`Bindings.Compatible` ile tip filtreli). Bağlı alanın solunda mor şerit. Uyarılar: context yok / hedef yok /
+  kaynak yok / List kaynağı değer hedefine / tip uyumsuz / MovieClip.Label←enum klipte eksik label.
+  Context tipi doc üzerinden bulunur ([BindContextTypeOf](../editor/EditorScene.cs): ebeveyn zinciri, katalog tipi
+  `BindingContext` türevi) — canlı sahne şart değil.
+- RPC: `prop.set(prop="Text@bind", value="Money|number")` aynı yola gider; hata mesajları aday listesi verir
+  (kaynak yok → kaynaklar; tip uyumsuz; List kaynağı). `comp.schema.bindTargets` (path/type/values/twoWay),
+  `bind.sources(go)` (en yakın modülün kaynakları + biçim ipucu), `rpc.guide` `binding` bölümü. MCP köprüsü
+  describe'tan türetir, değişiklik gerekmedi. [XmlToScene](../tools/XmlToScene/Converter.cs) eski `<Bind>` → `alan@bind`.
+- ERTELENEN: Button/Call (olay bağı), ListBinding `Exit` tetiği, örnek DailyBonusModule sahnesi (Faz 3).
+
+## MODÜL-BINDING (FAZ 1): `Binding` COMPONENT GİTTİ, `<alan>@bind` SIDECAR + `BindingContext` TABANLI MODÜL (2026-11-10)
+- KARAR: Unity-vari reflection/serbest metin `Binding` (Binds listesi, `$Global`, `ModelType`, sözlük modeli,
+  `[Bindable]`) kaldırıldı. Yeni model: **Modül = `BindingContext`'ten türeyen component** (saf mantık; public
+  alan/property/List/enum yayınlar, görsel bilmez). Görsel, hedef alanının yanına `Text@bind: Money|number:short`
+  yazar (`@loc` ile aynı sidecar mekanizması; [Component._bind](../engine/managed/Component.cs) bağlı liste;
+  [Bindings.Bind/Unbind/SpecOf](../engine/managed/Binding.cs)). En yakın `BindingContext` kazanır; `SetModel` yalnız
+  kaçış yolu (ListBinding satırı). Kod: [Binding.cs](../engine/managed/Binding.cs), [Binding.List.cs](../engine/managed/Binding.List.cs).
+- KAYNAK TABLOSU: public alan + public okunabilir property (base zinciri `Component`/`BindingContext`'te durur →
+  `Model`/`enabled` sızmaz), `[HideInBind]` atlanır, `[Serializable]` iç içe alan `A.B`, **bir seviye model property'si**
+  `Me.Money` (kök getter her okumada; `IsModelClass` = motor/koleksiyon/asset olmayan sınıf). Enum → string hedefe AD
+  (`Enum.ToObject`, AOT-güvenli), int hedefe değer. Edit modunda property kaynakları OKUNMAZ (oyun kodu statik
+  servise dokunabilir), alanlar önizlenir. Bilinmeyen yol sessiz (editör gösterecek, Faz 2).
+- HEDEF TABLOSU: şema alanları + şema dışı public alan (long) + Component altı public get/set property (MovieClip.Label)
+  + pseudo `Active`/`Enabled`. `[BindTwoWay]` alan: hedef kullanıcı eliyle değiştiyse kaynağa geri yazılır; aynı
+  frame çakışmada KAYNAK kazanır. Format yalnız string hedefte (`LocFormat.Apply`; `time:*` saniyede, dil değişince yeniden).
+- UYKU KURALI: kapalı GO'nun **altı** uyur; GO'nun KENDİ bağları ebeveyni açıkken çalışır (Active ile kendini
+  yeniden açabilir; Active+Enabled aynı sweep'te tutarlı). İlk denemedeki "yalnız Active istisnası" sıra bağımlı çıktı.
+- YAPI SÜRÜMÜ: [Scene._structureVersion](../engine/managed/Scene.cs) SetParent / AddComponent / RemoveComponent'te
+  artar; kayıtlar context'i yalnız bu değişince yeniden çözer (walk-up yok, `Invalidate()` çağırmak gerekmez).
+- MOVIECLIP DURUM/TETİK: `Label` property (durum segmenti: etiketten sonraki etikete kadar bir kez oynar, son frame'de
+  durur; tek frame = poz), `Trigger(label)` / `BindingContext.Fire(trigger)` (segment biter → durum segmentinin SON
+  frame'ine döner). Fire alt ağaçta çocuk `BindingContext`'li GO'larda durur. Klip içi GotoAndPlay aksiyonu segment
+  modunu bitirir (tasarımcı loop kurabilir). Edit modunda Label yalnız saklanır.
+- LİSTE: `ListBinding.Source` modül yolu (globals yok); eleman `IListKey` ise anahtar kıyası (aynı anahtar yeni nesne →
+  satır korunur, model tazelenir), değilse referans; yeni/değişen satıra `Fire("Enter")`. Exit tetiği ERTELENDİ.
+- PERSİSTANS: SceneDoc capture/spawn `@bind` prop (alanın authored değeri de yazılır → edit önizleme);
+  [SceneBinary](../engine/managed/Serialization/SceneBinary.cs) **v4**: loc tablosundan sonra `u16 nBind,{pathStr,specStr}[]`.
+  Instantiate bağları kopyalar; Destroy*Now `UnbindAll`.
+- ÖLÇÜM: 3000 bağ idle 0.22 ms / frame, değişen 0.33 ms; sweep 0 alloc. Testler [BindingTests](../editor/BindingTests.cs) 100 PASS.
+- GÖÇ: TekelOkey `MEModule : BindingContext` TİPLİ property (`Nick`, `Money`…; sözlük anahtarı değil), `ModuleBase`
+  silindi; digitoyclient `ConnectionModule : BindingContext`. İki `Main.scene` YAML'ı ELLE göç etti (istisna; RPC
+  `@bind` yazımı Faz 2). `tools/XmlToScene/Converter.cs` hâlâ eski `Binding` op'u üretir — Faz 2'de güncellenecek.
+- ERTELENEN: Button/Call, Exit tetiği, inspector bind düğmesi + dropdown, `comp.schema`/`rpc.guide` @bind, DailyBonus örneği.
+
 ## RPC "SESSİZ ÖLÜM": KLAVYE ODAĞI POMPAYI KAPATIYORDU; MERKEZİ ODAK DÜŞÜRME (2026-11-09)
 - BELİRTİ: MCP/RPC bir süre sonra "bozuluyor": port dinliyor, bağlantı kabul ediliyor, yanıt hiç gelmiyor; VS Code MCP start
   nedensiz hata. Editör çalışıyor (ana thread native frame döngüsünde, Write'ta DEĞİL — dotnet-stack ile ölçüldü).

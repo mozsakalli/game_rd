@@ -16,8 +16,6 @@ objects:
     scale: 1 1 1
     components:
       - type: ConnectionModule
-      - type: BindingContext
-        ModelType: Digitoy.ConnectionModule
   - id: 3
     parent: 2
     name: StatusLabel
@@ -30,11 +28,7 @@ objects:
         Fill:
           color: '#FFFFFFFF'
         Text@loc: main.status_label
-      - type: Binding
-        Binds:
-          - Source: Status
-            Target: '3:TextSprite:0'
-            Path: Text
+        Text@bind: Status
   - id: 4
     parent: 2
     name: Spinner
@@ -47,11 +41,7 @@ objects:
         Fill:
           color: '#FFCC66FF'
         Text@loc: main.spinner
-      - type: Binding
-        Binds:
-          - Source: IsBusy
-            Target: '4:Transform:0'
-            Path: Active
+        Active@bind: IsBusy
   - id: 6
     parent: 2
     name: Image

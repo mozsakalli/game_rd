@@ -3,17 +3,21 @@ using System.Collections;
 
 namespace DigitoyEngine;
 
-// LISTE BAGLAMA (pull): modeldeki bir IList'i cocuk gorunumlere yansitir. Her frame listeyi okur,
-// Count + indeks basina eleman REFERANSINI onceki turla kiyaslar: eksik gorunum dogar (Prefab ya da Template
-// klonu), fazlasi Destroy edilir, elemani degisen indeksin BindingContext.Model'i degisir — gorunum icindeki
-// Binding'ler "en yakin context" kurali ile kendiliginden baglanir; ek mekanizma yok.
-// Sinir: eleman tipi SINIF (referans kiyasi). Struct listesi her turda model-degisimi sayilacagi icin desteklenmez.
+// LISTE BAGLAMA (pull): en yakin BindingContext'teki (modul) bir IList'i cocuk gorunumlere yansitir.
+// Her frame listeyi okur; Count + indeks basina eleman KIMLIGINI onceki turla kiyaslar: eksik gorunum dogar
+// (Prefab ya da Template klonu), fazlasi Destroy edilir, elemani degisen indeksin BindingContext.Model'i
+// degisir — gorunum icindeki "@bind" kayitlari "en yakin context" kurali ile kendiliginden baglanir.
+// Kimlik: eleman IListKey ise ListKey (ayni anahtar = ayni satir; icerik degismis olabilir, baglar zaten
+// her frame deger kiyasi yapar), degilse referans. Struct listesi desteklenmez (her tur degisim sayilir).
+// Yeni dogan ya da anahtari degisen satira "Enter" tetigi atilir (satirdaki MovieClip'lerde Enter etiketi varsa oynar).
 // Gorunumler yalniz Simulating sahnede uretilir (edit sahnesinde doc'a sizan runtime cocuk yok).
 [ExecuteInEditMode]
 [AddComponentMenu("Data/List Binding")]
 public sealed class ListBinding : Component
 {
-    public string Source = "";    // liste yolu: "Players", "Lobby.Tables", "$Lobby.Tables"
+    public const string EnterTrigger = "Enter";
+
+    public string Source = "";    // modul uzerindeki liste yolu: "Players", "Me.Friends"
     public Prefab Prefab;         // eleman gorunumu (asset)
     public GameObject Template;   // Prefab yoksa klonlanacak sablon (hiyerarside PASIF tutulur)
     public Transform Container;   // bos = kendi transform'u
@@ -21,14 +25,14 @@ public sealed class ListBinding : Component
     GameObject[] _views = Array.Empty<GameObject>();
     BindingContext[] _ctx = Array.Empty<BindingContext>();
     object[] _items = Array.Empty<object>();
+    long[] _keys = Array.Empty<long>();
     int _viewCount;
 
-    string _path, _global;
     BindingContext _srcCtx;
     object _model;
     BindSource _src;
     bool _dirty = true;
-    int _globalsSeen = -1;
+    int _verSeen = -1;
     BindingSystem _sys;
     internal int _slot = -1;
 
@@ -54,68 +58,32 @@ public sealed class ListBinding : Component
 
     protected internal override void OnDestroy() => Trim(0);
 
-    void Rebuild(BindingSystem sys)
+    void Rebuild(BindingSystem sys, Scene scene)
     {
         _dirty = false;
-        _globalsSeen = sys.GlobalsVersion;
-        _path = _global = null;
-        _srcCtx = null;
+        _verSeen = scene._structureVersion + sys._version;
         _src = null;
         _model = null;
-        if (string.IsNullOrEmpty(Source))
-            return;
-        if (Source[0] == '$')
-        {
-            int dot = Source.IndexOf('.');
-            if (dot < 2 || dot == Source.Length - 1)
-                return;
-            _global = Source.Substring(1, dot - 1);
-            _path = Source.Substring(dot + 1);
-        }
-        else
-        {
-            _path = Source;
-            _srcCtx = FindContext();
-        }
-    }
-
-    // Kendi GO'sundaki context eleman context'i DEGIL, kaynak context'tir (gorunumler cocukta dogar).
-    BindingContext FindContext()
-    {
-        for (var t = transform; t != null; t = t.parent)
-        {
-            var c = t.gameObject.GetComponent<BindingContext>();
-            if (c != null && !c.IsDestroyed)
-                return c;
-        }
-        return null;
+        // Kendi GO'sundaki context eleman context'i DEGIL, kaynak context'tir (gorunumler cocukta dogar).
+        _srcCtx = string.IsNullOrEmpty(Source) ? null : BindingSystem.FindContext(transform);
     }
 
     internal void Sync(BindingSystem sys, Scene scene)
     {
-        if (_dirty || _globalsSeen != sys.GlobalsVersion)
-            Rebuild(sys);
-        if (_path == null)
-            return;
-        object model;
-        if (_global != null)
-            model = sys.GetGlobal(_global);
-        else
-        {
-            if (_srcCtx == null) return;
-            if (_srcCtx.IsDestroyed) { _dirty = true; return; }
-            model = _srcCtx.Current(sys);
-        }
+        if (_dirty || _verSeen != scene._structureVersion + sys._version || (_srcCtx != null && _srcCtx._destroyed))
+            Rebuild(sys, scene);
         IList list = null;
-        if (model != null)
+        if (_srcCtx != null)
         {
+            // Edit modunda property kaynaklari okunmaz (oyun kodu NRE): yalniz alan.
+            object model = _srcCtx.Current();
             if (!ReferenceEquals(model, _model) || _src == null)
             {
                 if (_model == null || model.GetType() != _model.GetType() || _src == null)
-                    _src = sys.Resolve(model.GetType(), _path);
+                    _src = sys.Resolve(model.GetType(), Source);
                 _model = model;
             }
-            if (_src != null && (_src.IsList || _src.Dynamic))
+            if (_src != null && _src.IsList && (scene.Simulating || !_src.IsProperty))
                 list = _src.Get(model).Ref as IList;
         }
         int n = list != null && scene.Simulating ? list.Count : 0;
@@ -133,11 +101,19 @@ public sealed class ListBinding : Component
                 _views[i] = view;
                 _ctx[i] = view.GetComponent<BindingContext>() ?? view.AddComponent<BindingContext>();
             }
-            if (fresh || !ReferenceEquals(_items[i], item))
+            bool changed = fresh;
+            long key = item is IListKey k ? k.ListKey : 0;
+            if (!changed)
+                changed = item is IListKey ? key != _keys[i] || _items[i] == null : !ReferenceEquals(_items[i], item);
+            if (changed)
             {
-                _items[i] = item;
+                _keys[i] = key;
                 _ctx[i].SetModel(item);
+                Bindings.Fire(view.transform, EnterTrigger);
             }
+            _items[i] = item; // ayni anahtar, yeni nesne: modeli tazele (baglar deger kiyasi yapar)
+            if (!changed && !ReferenceEquals(_ctx[i].Model, item))
+                _ctx[i].SetModel(item);
         }
         Trim(n);
         _viewCount = n;
@@ -174,6 +150,7 @@ public sealed class ListBinding : Component
         Array.Resize(ref _views, cap);
         Array.Resize(ref _ctx, cap);
         Array.Resize(ref _items, cap);
+        Array.Resize(ref _keys, cap);
     }
 
     // n'den sonraki gorunumleri yok et (sahip biziz).
@@ -187,6 +164,7 @@ public sealed class ListBinding : Component
             _views[i] = null;
             _ctx[i] = null;
             _items[i] = null;
+            _keys[i] = 0;
         }
         if (_viewCount > n)
             _viewCount = n;

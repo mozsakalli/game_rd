@@ -153,6 +153,9 @@ public sealed class MovieClip : Component
 
     float _frame;    // kesirli oynatma konumu [0, _frameCount)
     bool _playing;
+    int _segmentEnd = -1;   // segment oynatma: bu frame'e varinca bit (>=0 iken aktif)
+    string _stateLabel;     // Label ile set edilen durum segmenti
+    string _returnLabel;    // Trigger bitince donulecek durum segmenti
 
     public bool IsPlaying => _playing;
     public int CurrentFrame => (int)_frame;
@@ -168,6 +171,7 @@ public sealed class MovieClip : Component
         {
             EnsureBuilt();
             _playing = false;
+            _segmentEnd = -1;
             _frame = Wrap(value);
             SampleFrame(_frame);
         }
@@ -191,6 +195,73 @@ public sealed class MovieClip : Component
                 best = _labels[i].Name;
             return best;
         }
+    }
+
+    // DURUM SEGMENTI (binding hedefi: "Label@bind: State"). Label yazmak o etiketten bir sonraki etikete
+    // kadar olan segmenti bir kez oynatir ve son frame'inde durur (tek frame'lik segment = poz).
+    // Edit modunda sadece saklanir (sahneye dokunulmaz). Icerideki GotoAndPlay aksiyonu segment modunu bitirir
+    // (tasarimci kendi loop'unu kurabilir).
+    public string Label
+    {
+        get => _stateLabel ?? CurrentLabel;
+        set
+        {
+            _stateLabel = value;
+            if (_gameObject?._scene != null && !_gameObject._scene.Simulating)
+                return;
+            _returnLabel = null;
+            PlaySegment(value);
+        }
+    }
+
+    // TEPKI SEGMENTI (BindingContext.Fire): segment bir kez oynar, bitince aktif durum segmentinin
+    // son frame'ine (durmus) doner. Bilinmeyen etiket no-op.
+    public void Trigger(string label)
+    {
+        if (_gameObject?._scene != null && !_gameObject._scene.Simulating)
+            return;
+        if (FrameOfLabel(label) < 0)
+            return;
+        _returnLabel = _stateLabel ?? _returnLabel ?? CurrentLabel;
+        PlaySegment(label);
+    }
+
+    void PlaySegment(string label)
+    {
+        EnsureBuilt();
+        int f = FrameOfLabel(label);
+        if (f < 0)
+            return;
+        int end = _frameCount;
+        for (int i = 0; i < _labels.Length; i++)
+            if (_labels[i].Frame > f) { end = _labels[i].Frame; break; }
+        Goto(f, end - f > 1);
+        _segmentEnd = end;
+    }
+
+    int SegmentLastFrame(string label)
+    {
+        int f = FrameOfLabel(label);
+        if (f < 0) return -1;
+        int end = _frameCount;
+        for (int i = 0; i < _labels.Length; i++)
+            if (_labels[i].Frame > f) { end = _labels[i].Frame; break; }
+        return end - 1;
+    }
+
+    // Segment sonu: tepki ise durum segmentinin son frame'ine don, degilse segmentin son frame'inde dur.
+    void EndSegment()
+    {
+        _segmentEnd = -1;
+        var ret = _returnLabel;
+        _returnLabel = null;
+        int target = ret != null ? SegmentLastFrame(ret) : -1;
+        if (target < 0)
+            target = Math.Max(0, (int)_frame);
+        _frame = target;
+        _playing = false;
+        SampleFrame(_frame);
+        Dispatch(CompleteEvent);
     }
 
     // --- Lifecycle ---
@@ -262,6 +333,7 @@ public sealed class MovieClip : Component
             frame = _frameCount - 1;
         _frame = frame;
         _playing = play;
+        _segmentEnd = -1; // PlaySegment Goto'dan sonra tekrar kurar
         _gotoSerial++;
         if (_gotoDepth < 4)
         {
@@ -307,6 +379,11 @@ public sealed class MovieClip : Component
                 break; // spike: kalan zamani at, mevcut frame'de kal
             df -= toNext;
             int next = cur + 1;
+            if (_segmentEnd >= 0 && next >= _segmentEnd)
+            {
+                EndSegment();
+                return;
+            }
             if (next >= _frameCount)
             {
                 if (!Loop)

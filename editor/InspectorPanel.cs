@@ -206,6 +206,7 @@ public sealed partial class InspectorPanel : EditorWindow
                         DrawSetNativeSize(es, g, cd, f, widthField, heightField, ref y, w);
                 }
             }
+            DrawBindSection(es, g, cd, compIndex, entry.Schema, ref y, w);
             y += 6;
             compIndex++;
         }
@@ -678,6 +679,10 @@ public sealed partial class InspectorPanel : EditorWindow
                 GuiRenderer.DrawRect(new Rect(8, y + 1, 3, 16), ThemeStripColor, 1);
         }
 
+        // Veri bagi (alan@bind): mor serit — degeri runtime'da modul yazar.
+        if (Event.Current.Type == EventType.Repaint && IsBound(cd, f.Name))
+            GuiRenderer.DrawRect(new Rect(0, y + 1, 3, 16), BindStripColor, 1);
+
         if (IsLocCandidate(f))
         {
             DrawLocField(es, g, cd, f, node, ref y, w);
@@ -937,6 +942,7 @@ public sealed partial class InspectorPanel : EditorWindow
                             h += AnchorBlockH;
                     }
                 }
+                h += RowH * BindExtraRows(App.EditScene, g, cd, componentIndex);
             }
             if (entry != null && entry.Previewable)
                 h += RowH;

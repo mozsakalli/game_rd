@@ -55,6 +55,7 @@ public sealed class GameObject
         if (_componentCount == _components.Length)
             Array.Resize(ref _components, _componentCount * 2);
         _components[_componentCount++] = c;
+        _scene._structureVersion++;
         if (activeInHierarchy)
             _scene.ActivateComponent(c); // Awake + OnEnable hemen (Unity)
         return c;
@@ -70,6 +71,7 @@ public sealed class GameObject
         if (_componentCount == _components.Length)
             Array.Resize(ref _components, _componentCount * 2);
         _components[_componentCount++] = c;
+        _scene._structureVersion++;
         return c;
     }
 
@@ -198,6 +200,7 @@ public sealed class GameObject
             for (int j = i; j < _componentCount - 1; j++)
                 _components[j] = _components[j + 1];
             _components[--_componentCount] = null;
+            _scene._structureVersion++;
             return;
         }
     }
@@ -256,6 +259,8 @@ public sealed class GameObject
             copy._enabled = c._enabled;
             if (c._loc != null)
                 Localize.CopyBindings(c, copy);
+            if (c._bind != null)
+                Bindings.CopyBindings(c, copy);
             compMap[c] = copy;
         }
 

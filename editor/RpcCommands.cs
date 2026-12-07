@@ -83,7 +83,16 @@ static class RpcCommands
             "GoRef 'goId'; CompRef 'goId:TypeName:ordinal' (Transform icin 'goId:Transform:0'). scene.apply/edit.batch icinde '$Ad' = ayni istekte tanimlanan GO'nun id'si ('$Ad:Transform:0')",
             "Ic ice yol: 'Tracks[0].Keys[1].Value' (index == eleman sayisi → sona ekle; null → sil/default'a don). Yanlis deger yazim aninda reddedilir"));
         r.Add("movieclip", Lines(
-            "comp MovieClip props: Fps, FrameCount, Loop, PlayOnStart, 'Tracks[0].Target':'$Go:Transform:0', 'Tracks[0].Path':'Scale' (anim.props(type) yollar), 'Tracks[0].Keys[0].Value':'0 0 1 0', 'Tracks[0].Keys[0].Ease':'OutBack', 'Tracks[0].Keys[1].Frame':20, 'Tracks[0].Keys[1].Value':'1 1 1 0'"));
+            "comp MovieClip props: Fps, FrameCount, Loop, PlayOnStart, 'Tracks[0].Target':'$Go:Transform:0', 'Tracks[0].Path':'Scale' (anim.props(type) yollar), 'Tracks[0].Keys[0].Value':'0 0 1 0', 'Tracks[0].Keys[0].Ease':'OutBack', 'Tracks[0].Keys[1].Frame':20, 'Tracks[0].Keys[1].Value':'1 1 1 0'",
+            "LABEL = durum/tetik segmenti: 'Labels[0].Name':'Idle', 'Labels[0].Frame':0, 'Labels[1].Name':'Claimed', 'Labels[1].Frame':30. Bir label'in segmenti sonraki label'a (ya da FrameCount'a) kadar surer. Runtime: Label property'si (durum: segmente git, bitince durur) ve BindingContext.Fire('Ad') (tetik: segment oynar, bitince durum label'ina doner)"));
+        r.Add("binding", Lines(
+            "MODUL = BindingContext turevi component (oyun kodu: 'class DailyBonusModule : BindingContext'), GORSEL BILMEZ: public alan/property/List yayinlar, durum = enum, olay = Fire('Ad'). Kok GO'ya comp.add; alt agactaki tum baglar en yakin modulu bulur",
+            "BAG = sidecar prop: prop.set(go, comp, prop='<hedef>@bind', value='<kaynakYolu>[|<bicim>]'). Ornek: 'text@bind':'Money|number:short', 'Active@bind':'CanClaim', 'Label@bind':'State' (MovieClip: enum adi = label adi), 'Fill.Color@bind':'Tint'. scene.apply props icinde de gecer. Kaldir: value null",
+            "KESIF: bind.sources(go) = modulun kaynaklari (path/type/enum values; 'List' = ListBinding.Source icin); comp.schema(type).bindTargets = hedefler (ic ice 'A.B', property'ler, Active/Enabled, twoWay). Yazim aninda dogrulanir: hedef yok / kaynak yok / tur uyumsuz → hata + adaylar",
+            "KOSULLU GORSEL ('para < 100 ise kirmizi') KODDA DEGIL: modul bool/enum property yayinlar (public bool LowMoney => Money < 100), gorsel ona baglanir (Active@bind / Label@bind + klipte iki label). Hesap modulde, gorunum doc'ta",
+            "LISTE: ListBinding component (Source='Items' modul listesi, Prefab=eleman asset'i ya da Template=pasif sablon GO, Container); her satir kendi BindingContext'i ile elemani model alir (satir baglari eleman alanlarina). IListKey uygulanirsa ayni anahtar = ayni satir (yeniden kurulmaz); yeni satira 'Enter' tetigi",
+            "IKI YON: [BindTwoWay] isaretli hedef (toggle/slider) kullanici degisiminde kaynaga yazar; kaynak public setter ister. Buton/komut bagi (Call) HENUZ YOK: tiklama davranisi kodda (OnPointerClick → modul metodu)",
+            "Doc = kaynak: edit modunda modul alan degerleri (property'ler degil) gorsele yazilir (onizleme); Play'de her frame degisen kaynaklar hedefe akar (0 alloc). Inspector: component altinda 'Bindings' bolumu, bagli alanda mor serit"));
         r.Add("coordinates", Lines(
             "input.* MANTIKSAL nokta, sol-ust orijin, y asagi; view.device mantiksal boyutu belirler (view.get)",
             "render.describe = ekranin METIN ozeti (gorunur renderer'lar, rect 'x y w h' mantiksal, text, sprite, fill, click): hizli degerlendirme ve tiklama hedefi icin ONCE bunu kullan; rect merkezi dogrudan input.tap. pixels=N kaba renk izgarasi (ekran bos mu). Goruntu yalniz gorsel kalite/suphe icin",
@@ -596,9 +605,107 @@ static class RpcCommands
         var root = DocNode.Map();
         root.Add("type", DocNode.Scal(entry.Name));
         root.Add("fields", SchemaFields(entry.Schema));
+        // Baglanabilir hedefler (sema alanlari ic ice "A.B" + public property'ler + Active/Enabled): "<hedef>@bind" prop'u.
+        var sys = ctx.Scene.LiveScene?.GetSystem<BindingSystem>();
+        if (sys != null)
+        {
+            var bt = DocNode.Seq();
+            foreach (var t in sys.TargetsOf(ctx.Catalog, entry.Type))
+                bt.Items.Add(BindTargetNode(t));
+            bt.Items.Add(BindTargetNode(BindingSystem.ActiveTarget));
+            bt.Items.Add(BindTargetNode(BindingSystem.EnabledTarget));
+            root.Add("bindTargets", bt);
+        }
         root.Add("hint", DocNode.Scal("prop.set 'prop' ic ice yol alir: Tracks[0].Keys[1].Value (index == eleman sayisi = sona ekle). "
-            + "Animatable yol listesi: anim.props(type). 'default' = yazilmazsa gecerli deger. Kavramlar/bicimler: rpc.guide."));
+            + "Animatable yol listesi: anim.props(type). 'default' = yazilmazsa gecerli deger. "
+            + "Veri bagi: prop.set(prop='<hedef>@bind', value='<yol>[|<bicim>]') — kaynak yollari bind.sources(go). Kavramlar/bicimler: rpc.guide."));
         return root;
+    }
+
+    static DocNode BindTargetNode(BindTarget t)
+    {
+        var m = DocNode.Map();
+        m.Add("path", DocNode.Scal(t.Path));
+        m.Add("type", DocNode.Scal(t.Type.ToString()));
+        if (t.ValueType != null && t.ValueType.IsEnum)
+            m.Add("values", DocNode.Scal(string.Join(" ", Enum.GetNames(t.ValueType))));
+        if (t.TwoWay)
+            m.Add("twoWay", DocNode.Scal("true"));
+        return m;
+    }
+
+    [RpcCommand("bind.sources", "GO'nun (kendisi/ustu) en yakin BindingContext modulu ve baglanabilir kaynak yollari (path, type, enum values, list). Hedef listesi comp.schema.bindTargets; bag = prop.set '<hedef>@bind'")]
+    static DocNode BindSources(RpcContext ctx, int go)
+    {
+        var g = RequireGo(ctx, go);
+        var ctxType = ctx.Scene.BindContextTypeOf(g);
+        var root = DocNode.Map();
+        if (ctxType == null)
+        {
+            root.Add("context", DocNode.Null());
+            root.Add("hint", DocNode.Scal("Bu GO'da ya da ustunde BindingContext turevi component yok: once modulu (ör. DailyBonusModule : BindingContext) kok GO'ya comp.add ile ekle"));
+            return root;
+        }
+        root.Add("context", DocNode.Scal(ctxType.Name));
+        var seq = DocNode.Seq();
+        var sys = ctx.Scene.LiveScene?.GetSystem<BindingSystem>();
+        if (sys != null)
+            foreach (var s in sys.SourcesOf(ctxType))
+            {
+                var m = DocNode.Map();
+                m.Add("path", DocNode.Scal(s.Path));
+                m.Add("type", DocNode.Scal(s.IsList ? "List" : s.Type.ToString()));
+                if (s.IsEnum)
+                    m.Add("values", DocNode.Scal(string.Join(" ", Enum.GetNames(s.ValueType))));
+                if (s.IsProperty)
+                    m.Add("property", DocNode.Scal("true")); // kod hesaplar; edit modunda okunmaz
+                seq.Items.Add(m);
+            }
+        root.Add("sources", seq);
+        root.Add("hint", DocNode.Scal("Deger bagi: prop.set(go, comp, prop='Text@bind', value='Money|number'); enum/bool → MovieClip 'Label@bind' (klipte ayni adli label'lar); "
+            + "List turu yalniz ListBinding.Source icin. Bicim (string hedef): number, number:short, time (kalan mm:ss), time:ago, time:date, time:localtime, cap."));
+        return root;
+    }
+
+    // "<hedef>@bind" yazimi: hedef bu tipte var mi, kaynak (context bulunduysa) var mi ve tur uyumlu mu — hata adaylari listeler.
+    static void SetBindSpec(RpcContext ctx, SceneDoc.GoDoc g, SceneDoc.CompDoc cd, string target, string spec)
+    {
+        if (string.IsNullOrEmpty(spec))
+        {
+            ctx.Scene.SetBindSpec(g, cd, target, null);
+            return;
+        }
+        if (!Bindings.Split(spec, out var path, out _))
+            throw new RpcError($"'{target}@bind': bos yol (bicim '<yol>[|<bicim>]')");
+        var entry = ctx.Catalog.Find(cd.Type) ?? throw new RpcError($"component tipi katalogda yok: '{cd.Type}'");
+        var sys = ctx.Scene.LiveScene?.GetSystem<BindingSystem>();
+        if (sys != null)
+        {
+            var t = sys.ResolveTarget(ctx.Catalog, entry.Type, target);
+            if (t == null)
+            {
+                var names = new List<string>();
+                foreach (var x in sys.TargetsOf(ctx.Catalog, entry.Type)) names.Add(x.Path);
+                names.Add("Active"); names.Add("Enabled");
+                throw new RpcError($"'{cd.Type}' tipinde baglanabilir hedef yok: '{target}' (hedefler: {string.Join(" ", names)})");
+            }
+            var ctxType = ctx.Scene.BindContextTypeOf(g);
+            if (ctxType != null)
+            {
+                var s = sys.Resolve(ctxType, path);
+                if (s == null)
+                {
+                    var names = new List<string>();
+                    foreach (var x in sys.SourcesOf(ctxType)) if (!x.IsList) names.Add(x.Path);
+                    throw new RpcError($"'{ctxType.Name}' modulunde kaynak yok: '{path}' (kaynaklar: {string.Join(" ", names)})");
+                }
+                if (s.IsList)
+                    throw new RpcError($"'{path}' liste kaynagi: deger bagina degil ListBinding.Source'a verilir");
+                if (!Bindings.Compatible(s.Type, t.Type))
+                    throw new RpcError($"'{target}@bind': {s.Type} kaynak {t.Type} hedefe donusmez");
+            }
+        }
+        ctx.Scene.SetBindSpec(g, cd, target, spec);
     }
 
     static DocNode SchemaFields(SerializedType.FieldSchema[] schema)
@@ -903,6 +1010,12 @@ static class RpcCommands
     // prop.set cekirdegi (scene.apply de kullanir): sema dogrulamasi + ic ice yol + SetProp.
     static void SetPropPath(RpcContext ctx, SceneDoc.GoDoc g, SceneDoc.CompDoc cd, string prop, DocNode value)
     {
+        // Veri bagi sidecar'i: "<hedef>@bind" = "<yol>[|<bicim>]" (null/"" = bagi kaldir). Sema alani degil.
+        if (Bindings.BindPropField(prop) is { } bindTarget)
+        {
+            SetBindSpec(ctx, g, cd, bindTarget, value?.Scalar);
+            return;
+        }
         // [Sensitive] alana maske degerini geri yazma (yolun son parcasi alan adi)
         if (value?.Scalar != null)
         {

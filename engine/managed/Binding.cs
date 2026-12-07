@@ -7,24 +7,44 @@ using System.Reflection;
 namespace DigitoyEngine;
 
 // VERI BAGLAMA (pull modeli) — docs/engine-notes.md "BINDING".
-//   Kaynak = duz C# model ([Bindable] sinif: public alanlar + [Bindable] property'ler; ic ice yollar "A.B")
-//            YA DA IDictionary<string,object> (anahtar zinciri; deger turu calisma zamaninda).
-//   Hedef  = component + yol: sema alanlari (ic ice "Fill.Color"), public get/set property'ler, pseudo "Active"/"Enabled".
-//   Yayilim: abonelik YOK. Her frame Scene'in Sync fazinda BindingSystem aktif Binding'leri gezer: degeri okur
-//   (BindValue, alloc'suz; long kayipsiz), onceki degerle kiyaslar, farkliysa hedefe yazar; sweep sonunda dokunulan
-//   component basina TEK OnValidate. Model setter'i yok, event yok, codegen yok → sizinti yapisal olarak imkansiz.
-//   Animasyon alt sistemiyle ORTAK HICBIR SEY YOK (AnimValue/AnimKind/AnimRegistry kullanilmaz): iki konu bagimsiz.
-//   Model cozumlemesi: hiyerarside yukari ilk BindingContext (Source "Total"), ya da "$Ad.Total" = sahne globali.
+//   Modul  = BindingContext'ten tureyen component: saf mantik + veri, gorseli bilmez. Public alanlari, public
+//            property'leri (hesaplanan degerler), List<T> alanlari ve enum/bool durumlari alt agacin KAYNAGIDIR.
+//            Model baska bir nesneyse SetModel(obj) (liste satiri, kacis yolu). Yol ic ice olabilir ("Me.Money").
+//   Hedef  = component alani; sahnede yan prop "<alan>@bind: <yol>[|<bicim>]" (@loc ile ayni mekanizma, kayit
+//            component'in _bind zincirinde). Sema alanlari (ic ice "Fill.Color"), public get/set property'ler
+//            (MovieClip.Label), pseudo "Active"/"Enabled".
+//   Yayilim: abonelik YOK. Her frame Scene'in Sync fazinda BindingSystem kayitlari gezer: degeri okur (BindValue,
+//            alloc'suz; long kayipsiz), oncekiyle kiyaslar, farkliysa hedefe yazar; sweep sonunda dokunulan component
+//            basina TEK OnValidate. Kapali alt agac uyur (yalniz kendi Active'ini baglayan kayit calisir).
+//   Iki yon: [BindTwoWay] hedef (giris kontrolu) kullanici eliyle degistiyse kaynaga geri yazilir; ayni frame'de
+//            kaynak da degistiyse kaynak kazanir.
+//   Bicim:   "|number:short", "|time:remaining", "|cap"... = LocFormat sozlugu (ceviriyle ayni dil). time:* her saniye,
+//            tum bicimler dil degisince yeniden uretilir. Enum/bool → string hedefe ad olarak yazilir.
+//   Durum → MovieClip: klibin Label'i enum/bool/string alana baglanir (segment oynar, durur); tetik = ctx.Fire("Ad").
+//   Context cozumu: hiyerarside yukari ilk BindingContext. Global/sozluk/serbest metin yolu YOK.
+//   Animasyon alt sistemiyle ORTAK HICBIR SEY YOK (AnimValue/AnimRegistry kullanilmaz).
 
-// Model sinifi: binding kaynagi. Property'de: getter binding'e acilir (computed deger).
-[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property)]
-public sealed class BindableAttribute : Attribute
+// Public uye binding listesine girmesin (ayar alani, ic durum).
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class HideInBindAttribute : Attribute
 {
+}
+
+// Giris kontrolu alani (Toggle.IsOn gibi): bag iki yonludur, kullanici degistirince kaynaga geri yazilir.
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
+public sealed class BindTwoWayAttribute : Attribute
+{
+}
+
+// Liste elemani kimligi: ListBinding ayni anahtarli elemani ayni gorunumde tutar (Enter tetigi yeniden atilmaz).
+public interface IListKey
+{
+    long ListKey { get; }
 }
 
 public enum BindType : byte
 {
-    Null,     // deger yok (sozluk anahtari eksik / null referans): yazilmaz, son deger kalir
+    Null,     // deger yok (null referans): yazilmaz, son deger kalir
     Int,      // I  (int/long/short/byte/enum — long kayipsiz)
     Float,    // F  (float/double)
     Bool,     // I  (0/1)
@@ -33,7 +53,7 @@ public enum BindType : byte
     Object,   // Ref (referans kiyasi; asset, liste, sinif)
 }
 
-// Alloc'suz deger tasiyici: kaynak okur, Binding son degerle kiyaslar, hedef yazicisi tipli alir.
+// Alloc'suz deger tasiyici: kaynak okur, kayit son degerle kiyaslar, hedef yazicisi tipli alir.
 public struct BindValue
 {
     public BindType Type;
@@ -52,34 +72,6 @@ public struct BindValue
     public static BindValue Vec(Vec4 v) => new() { Type = BindType.Vec4, V = v };
     public static BindValue Col(Color c) => new() { Type = BindType.Color, V = new Vec4(c.r, c.g, c.b, c.a) };
     public static BindValue Obj(object o) => o == null ? Null : new() { Type = BindType.Object, Ref = o };
-
-    // Kutulu deger (sozluk modeli): calisma zamani turune gore. Unbox alloc yapmaz.
-    public static BindValue From(object o)
-    {
-        switch (o)
-        {
-            case null: return Null;
-            case string s: return Str(s);
-            case int i: return Int(i);
-            case long l: return Int(l);
-            case bool b: return Bool(b);
-            case float f: return Float(f);
-            case double d: return Float(d);
-            case short sh: return Int(sh);
-            case byte by: return Int(by);
-            case uint ui: return Int(ui);
-#if !DE_AOT
-            case decimal m: return Float((double)m); // corelib'de decimal yok
-#endif
-            case Vec2 v2: return Vec(v2);
-            case Vec3 v3: return Vec(v3);
-            case Vec4 v4: return Vec(v4);
-            case Color c: return Col(c);
-            default:
-                if (o is Enum) return Int(Convert.ToInt64(o));
-                return Obj(o);
-        }
-    }
 
     // Sayi -> string invariant. DE_AOT: corelib'de CultureInfo yok; ToString() zaten invariant + shortest-roundtrip (PlayerPrefs ile ayni).
 #if DE_AOT
@@ -110,6 +102,17 @@ public struct BindValue
     public readonly Vec3 ToVec3() => new(V.x, V.y, V.z);
     public readonly Color ToColor() => new((byte)V.x, (byte)V.y, (byte)V.z, (byte)V.w);
 
+    // Bicimleyiciye kutulu deger (yalniz degisiklikte: alloc kabul).
+    public readonly object Box() => Type switch
+    {
+        BindType.Int => I,
+        BindType.Float => F,
+        BindType.Bool => I != 0,
+        BindType.String => Ref,
+        BindType.Null => null,
+        _ => Ref,
+    };
+
     // Hedef turune donusum: sayi↔sayi↔bool, sayi/bool→string (invariant); string/vektor/referans yalniz kendine.
     // Yalniz degisiklikte cagrilir (string uretimi o zaman alloc eder, kabul).
     public readonly bool TryConvert(BindType dst, out BindValue r)
@@ -128,6 +131,8 @@ public struct BindValue
             case BindType.Bool:
                 if (Type == BindType.Int) { r = Bool(I != 0); return true; }
                 if (Type == BindType.Float) { r = Bool(F != 0); return true; }
+                if (Type == BindType.String) { r = Bool(!string.IsNullOrEmpty((string)Ref)); return true; }
+                if (Type == BindType.Object) { r = Bool(Ref != null); return true; }
                 return false;
             case BindType.String:
                 if (Type == BindType.Int) { r = Str(FmtI(I)); return true; }
@@ -150,16 +155,49 @@ public struct BindValue
     };
 }
 
-// (model tipi, yol) → tipli okuyucu. Kurulum bir kez (reflection), sicak yolda delegate.
+// (model tipi, yol) → tipli okuyucu (+ istege bagli yazici). Kurulum bir kez (reflection), sicak yolda delegate.
 public sealed class BindSource
 {
     public string Path;
-    public BindType Type;        // statik tur; Dynamic ise her okumada BindValue.Type gecerli
+    public BindType Type;
     public Type OwnerType;
     public Type ValueType;
-    public bool IsList;          // IList kaynagi (ListBinding icin); Binding bunu atlar
-    public bool Dynamic;         // sozluk modeli: tur/liste olup olmadigi okumada belli olur
+    public bool IsList;          // IList kaynagi (ListBinding icin); deger baglari bunu atlar
+    public bool IsProperty;      // yaprak property (kod): edit modunda okunmaz
     public Func<object, BindValue> Get;
+    internal FieldInfo[] Chain;
+    internal PropertyInfo Leaf;
+    internal Func<object, object> Root;  // "Me.Money": once kok property okunur, zincir onun uzerinde
+    Action<object, BindValue> _set;
+    bool _setTried;
+
+    public bool IsEnum => ValueType != null && ValueType.IsEnum;
+
+    // Iki yonlu bag yazicisi (tembel; yazilamayan kaynak → null).
+    public Action<object, BindValue> Set
+    {
+        get
+        {
+            if (!_setTried)
+            {
+                _setTried = true;
+                bool writable = !IsList && (Leaf == null
+                    ? Chain != null && Chain.Length > 0 && !Chain[Chain.Length - 1].IsInitOnly
+                    : Leaf.SetMethod != null && Leaf.SetMethod.IsPublic);
+                if (writable)
+                {
+                    var inner = BindingSystem.BuildSourceSetter(ValueType, Chain, Leaf);
+                    var root = Root;
+                    if (inner != null && root != null)
+                        _set = (o, v) => { var m = root(o); if (m != null) inner(m, v); };
+                    else
+                        _set = inner;
+                }
+            }
+            return _set;
+        }
+    }
+
     public override string ToString() => OwnerType?.Name + "." + Path;
 }
 
@@ -171,221 +209,210 @@ public sealed class BindTarget
     public Type OwnerType;
     public Type ValueType;
     public bool Pseudo;          // Active/Enabled: OnValidate bildirimi yok
+    public bool TwoWay;          // [BindTwoWay]: Get dolu, kullanici degisimi kaynaga doner
     public Action<Component, BindValue> Set;
+    public Func<Component, BindValue> Get;
     public override string ToString() => OwnerType?.Name + "." + Path;
 }
 
-[Serializable]
-public sealed class Bind
-{
-    public string Source = "";  // model yolu: "Total", "Lobby.Count", "$Global.Total"
-    public Component Target;    // prefab-local ref (ClipTrack gibi remap'lenir)
-    public string Path = "";    // hedef yolu: "text", "Active", "Fill.Color", "Enabled"
-}
-
-// Modeli hiyerarsiye verir. Runtime: SetModel(obj). Edit modu: Model null ise ModelType adindan
-// parametresiz ctor ile ORNEK instance (editor onizleme; oyun kodu kosmaz, yalniz ctor).
-[ExecuteInEditMode]
+// MODUL TABANI. Alt agactaki "@bind" kayitlari en yakin BindingContext'i bulur; modeli = Model ?? this.
+// Turetilen modul (DailyBonusModule : BindingContext) public alan/property/List yayinlar, gorsel bilmez.
+// SetModel: baska bir nesneyi kapsam yapar (ListBinding satiri; kacis yolu). Fire: tek atimlik tetik.
 [AddComponentMenu("Data/Binding Context")]
-public sealed class BindingContext : Component
+public class BindingContext : Component
 {
-    public string ModelType = ""; // tip adi (Name ya da FullName); yalniz edit-modu ornegi icin
-
-    [NonSerialized] public object Model;
-    object _sample;
-    string _sampleFor;
+    [NonSerialized, HideInBind] public object Model; // null = modulun kendisi
 
     public void SetModel(object model) => Model = model;
 
-    internal object Current(BindingSystem sys)
-    {
-        if (Model != null)
-            return Model;
-        var sc = _gameObject?._scene;
-        if (sc == null || !sc.EditMode || string.IsNullOrEmpty(ModelType))
-            return null;
-        if (!ReferenceEquals(_sampleFor, ModelType))
-        {
-            _sampleFor = ModelType;
-            _sample = null;
-            var t = sys.ResolveModelType(ModelType);
-            if (t != null)
-            {
-                try { _sample = Reflect.NewInstance(t); }
-                catch { _sample = null; } // ctor patladi: onizleme yok, hata yok
-            }
-        }
-        return _sample;
-    }
+    internal object Current() => Model ?? this;
+
+    // Alt agactaki kliplerde ayni adli label segmenti oynar, bitince durum label'ina doner. Cocuk modullerin
+    // alt agacina GIRMEZ (her modul kendi tetigini atar).
+    public void Fire(string trigger) => Bindings.Fire(transform, trigger);
 }
 
-[ExecuteInEditMode]
-[AddComponentMenu("Data/Binding")]
-public sealed class Binding : Component
+// Bir hedef alanin bagi: component'in _bind zincirinde (@loc ile ayni), sahneye ait BindingSystem tarafindan suruler.
+public sealed class BindRecord
 {
-    public List<Bind> Binds = new();
+    internal Component Owner;
+    internal string TargetPath;   // "Text", "Fill.Color", "Active", "Label"
+    internal string SourcePath;   // "Money", "Me.Money", "State"
+    internal string Format;       // null ya da "number:short" (yalniz string hedef)
+    internal BindRecord Next;     // ayni component'in diger baglari
+    internal int Slot = -1;       // BindingSystem dizisi (swap-remove)
 
-    struct Rt
+    // calisma zamani
+    internal BindTarget Prop;
+    internal BindingContext Ctx;
+    internal object Model;
+    internal BindSource Src;
+    internal BindValue Last;      // son okunan kaynak degeri
+    internal BindValue LastOut;   // hedefe son yazilan (iki yon kiyasi, hedef turunde)
+    internal bool HasLast;
+    internal bool TimeFmt;        // "time:*": kaynak degismese de saniye basinda yeniden
+    internal long NowSeen;
+    internal int LocSeen = -1;
+    internal int StructSeen = -1;
+
+    public string Target => TargetPath;
+    public string Source => SourcePath;
+    public string Fmt => Format;
+    public string Spec => Format == null ? SourcePath : SourcePath + "|" + Format;
+    public bool IsResolved => Src != null && Prop != null;
+    public Component OwnerComponent => Owner;
+}
+
+// Bag kayit API'si (Localize ile simetrik): "<alan>@bind: <yol>[|<bicim>]".
+public static class Bindings
+{
+    public const string PropSuffix = "@bind";
+
+    // "Text@bind" -> "Text"; bag prop'u degilse null.
+    public static string BindPropField(string propName)
+        => propName != null && propName.Length > PropSuffix.Length && propName.EndsWith(PropSuffix, StringComparison.Ordinal)
+            ? propName.Substring(0, propName.Length - PropSuffix.Length) : null;
+
+    // "yol|bicim" → (yol, bicim|null). Bos yol → false.
+    public static bool Split(string spec, out string path, out string format)
     {
-        public int Authoring;        // Binds indeksi
-        public string Path;          // model yolu (global ise "$" ve ad soyulmus)
-        public string Global;        // null = context
-        public BindingContext Ctx;   // cozulmus context (context modunda)
-        public object Model;         // son gorulen model (tip degisimi = Src yenile)
-        public BindSource Src;
-        public Component Target;
-        public BindTarget Prop;
-        public BindValue Last;
-        public bool HasLast;
+        path = null; format = null;
+        if (string.IsNullOrEmpty(spec))
+            return false;
+        int bar = spec.IndexOf('|');
+        if (bar < 0) { path = spec.Trim(); }
+        else
+        {
+            path = spec.Substring(0, bar).Trim();
+            format = spec.Substring(bar + 1).Trim();
+            if (format.Length == 0) format = null;
+        }
+        return path.Length > 0;
     }
 
-    Rt[] _rt = Array.Empty<Rt>();
-    int _rtCount;
-    bool _dirty = true;
-    int _globalsSeen = -1;
-    BindingSystem _sys;
-    internal int _slot = -1;
-
-    // Kod sahnesi API'si: ayni frame'den itibaren gecerli.
-    public Bind Add(Component target, string path, string source)
+    // Hedef alani kaynaga baglar (ayni alan tekrar → kayit guncellenir). Deger ilk Sync'te yazilir.
+    public static BindRecord Bind(Component c, string targetPath, string spec)
     {
-        var b = new Bind { Source = source ?? "", Target = target, Path = path ?? "" };
-        Binds.Add(b);
-        _dirty = true;
+        if (c == null || string.IsNullOrEmpty(targetPath) || !Split(spec, out var src, out var fmt))
+            return null;
+        var sys = c._gameObject?._scene?.GetSystem<BindingSystem>();
+        if (sys == null)
+            return null;
+        var b = Find(c, targetPath);
+        if (b == null)
+        {
+            b = new BindRecord { Owner = c, TargetPath = targetPath, Next = c._bind };
+            c._bind = b;
+            sys.Add(b);
+        }
+        b.SourcePath = src;
+        b.Format = fmt;
+        b.TimeFmt = fmt != null && fmt.StartsWith("time", StringComparison.Ordinal);
+        b.Src = null; b.Model = null; b.HasLast = false; b.Prop = null; b.Ctx = null; b.StructSeen = -1;
         return b;
     }
 
-    // Hiyerarsi/context degisti: cozumlemeyi yenile (reparent sonrasi cagiran soyler).
-    public void Invalidate() => _dirty = true;
-
-    protected internal override void OnEnable()
+    public static BindRecord Find(Component c, string targetPath)
     {
-        _sys = _gameObject._scene.GetSystem<BindingSystem>();
-        _sys.Register(this);
-        _dirty = true;
-    }
-
-    protected internal override void OnDisable()
-    {
-        _sys?.Unregister(this);
-        _sys = null;
-    }
-
-    protected internal override void OnValidate() => _dirty = true;
-
-    void Rebuild(BindingSystem sys)
-    {
-        _dirty = false;
-        _globalsSeen = sys.GlobalsVersion;
-        if (_rt.Length < Binds.Count)
-            _rt = new Rt[Math.Max(4, Binds.Count)];
-        _rtCount = 0;
-        var catalog = _gameObject._scene.Catalog;
-        for (int i = 0; i < Binds.Count; i++)
-        {
-            var b = Binds[i];
-            if (b == null || b.Target == null || b.Target.IsDestroyed || string.IsNullOrEmpty(b.Source) || string.IsNullOrEmpty(b.Path))
-                continue;
-            var prop = sys.ResolveTarget(catalog, b.Target.GetType(), b.Path);
-            if (prop == null)
-                continue;
-            ref var r = ref _rt[_rtCount];
-            r = default;
-            r.Authoring = i;
-            r.Target = b.Target;
-            r.Prop = prop;
-            if (b.Source[0] == '$')
-            {
-                int dot = b.Source.IndexOf('.');
-                if (dot < 2 || dot == b.Source.Length - 1)
-                    continue; // "$Ad.yol" bicimi degil
-                r.Global = b.Source.Substring(1, dot - 1);
-                r.Path = b.Source.Substring(dot + 1);
-            }
-            else
-            {
-                r.Path = b.Source;
-                r.Ctx = FindContext();
-                if (r.Ctx == null)
-                    continue; // context yok: bu bind bu turda yok sayilir; Invalidate ile yeniden denenir
-            }
-            _rtCount++;
-        }
-    }
-
-    BindingContext FindContext()
-    {
-        for (var t = transform; t != null; t = t.parent)
-        {
-            var c = t.gameObject.GetComponent<BindingContext>();
-            if (c != null && !c.IsDestroyed)
-                return c;
-        }
+        for (var b = c?._bind; b != null; b = b.Next)
+            if (string.Equals(b.TargetPath, targetPath, StringComparison.Ordinal))
+                return b;
         return null;
     }
 
-    internal void Sync(BindingSystem sys)
+    public static string SpecOf(Component c, string targetPath) => Find(c, targetPath)?.Spec;
+
+    // Kaynak turu hedefe yazilabilir mi (BindValue.TryConvert ile ayni tablo; editor/RPC on-dogrulamasi).
+    public static bool Compatible(BindType src, BindType dst)
     {
-        if (_dirty || _globalsSeen != sys.GlobalsVersion)
-            Rebuild(sys);
-        for (int i = 0; i < _rtCount; i++)
+        if (src == dst) return true;
+        return dst switch
         {
-            ref var r = ref _rt[i];
-            if (r.Target.IsDestroyed)
+            BindType.Int => src is BindType.Float or BindType.Bool,
+            BindType.Float => src is BindType.Int or BindType.Bool,
+            BindType.Bool => src is BindType.Int or BindType.Float or BindType.String or BindType.Object,
+            BindType.String => src is BindType.Int or BindType.Float or BindType.Bool,
+            _ => false,
+        };
+    }
+
+    public static int CountOf(Component c)
+    {
+        int n = 0;
+        for (var b = c?._bind; b != null; b = b.Next) n++;
+        return n;
+    }
+
+    // Tek alanin bagini cozer; alanin mevcut degerine dokunmaz. Bag yoksa false.
+    public static bool Unbind(Component c, string targetPath)
+    {
+        BindRecord prev = null;
+        for (var b = c?._bind; b != null; prev = b, b = b.Next)
+        {
+            if (!string.Equals(b.TargetPath, targetPath, StringComparison.Ordinal))
                 continue;
-            object model;
-            if (r.Global != null)
-                model = sys.GetGlobal(r.Global);
-            else
-            {
-                if (r.Ctx.IsDestroyed) { _dirty = true; continue; }
-                model = r.Ctx.Current(sys);
-            }
-            if (model == null)
-                continue; // model yok: son yazilan deger kalir
-            if (!ReferenceEquals(model, r.Model) || r.Src == null)
-            {
-                if (r.Model == null || model.GetType() != r.Model.GetType() || r.Src == null)
-                    r.Src = sys.Resolve(model.GetType(), r.Path);
-                r.Model = model;
-                r.HasLast = false; // yeni model: ilk okuma hep yazar
-            }
-            if (r.Src == null || r.Src.IsList)
-                continue;
-            var v = r.Src.Get(model);
-            if (v.Type == BindType.Null)
-                continue;
-            if (r.HasLast && v.Same(r.Last))
-                continue;
-            r.Last = v;
-            r.HasLast = true;
-            if (!v.TryConvert(r.Prop.Type, out var w))
-                continue; // uyumsuz tur: sessiz (kaynak kiyasi yine de guncel; her frame tekrar denemez)
-            if (r.Prop.Type == BindType.Object && w.Ref != null && !r.Prop.ValueType.IsInstanceOfType(w.Ref))
-                continue;
-            r.Prop.Set(r.Target, w);
-            if (!r.Prop.Pseudo)
-                sys.Touch(r.Target);
+            if (prev == null) c._bind = b.Next; else prev.Next = b.Next;
+            c._gameObject?._scene?.GetSystem<BindingSystem>()?.Remove(b);
+            return true;
+        }
+        return false;
+    }
+
+    // Component olurken (Scene.Destroy*Now): kayitlar sistemden duser — sizmaz, ALC reload'da tip tutulmaz.
+    internal static void UnbindAll(Component c)
+    {
+        var sys = c._gameObject?._scene?.GetSystem<BindingSystem>();
+        for (var b = c._bind; b != null; b = b.Next)
+            sys?.Remove(b);
+        c._bind = null;
+    }
+
+    // Instantiate: klonun ayni alanlari ayni yola baglanir.
+    internal static void CopyBindings(Component src, Component dst)
+    {
+        var sys = dst._gameObject?._scene?.GetSystem<BindingSystem>();
+        for (var b = src._bind; b != null; b = b.Next)
+        {
+            var nb = new BindRecord { Owner = dst, TargetPath = b.TargetPath, SourcePath = b.SourcePath, Format = b.Format, TimeFmt = b.TimeFmt, Next = dst._bind };
+            dst._bind = nb;
+            sys?.Add(nb);
         }
     }
 
-    // Editor/teshis: cozulmus bind sayisi.
-    public int ResolvedCount => _rtCount;
+    // Tetik: root alt agacindaki MovieClip'lerde "trigger" adli label segmenti. Cocuk BindingContext'li GO'larda durur.
+    public static void Fire(Transform root, string trigger)
+    {
+        if (root == null || string.IsNullOrEmpty(trigger))
+            return;
+        var go = root._gameObject;
+        if (go == null || go.IsDestroyed)
+            return;
+        int n = go.ComponentCount;
+        for (int i = 0; i < n; i++)
+            if (go.ComponentAt(i) is MovieClip mc && !mc._destroyed)
+                mc.Trigger(trigger);
+        for (var t = root.FirstChild; t != null; t = t.NextSibling)
+        {
+            var cg = t._gameObject;
+            if (cg == null || cg.IsDestroyed || cg.GetComponent<BindingContext>() != null)
+                continue;
+            Fire(t, trigger);
+        }
+    }
 }
 
-// Sahne-sahipli sistem (GetSystem<BindingSystem>()): aktif Binding listesi, sahne globalleri,
-// model kaynak / hedef tablolari (instance cache — statik tip cache yasagi; sahneyle olur, ALC guvenli).
+// Sahne-sahipli sistem (GetSystem<BindingSystem>()): kayit dizisi, model kaynak / hedef tablolari
+// (instance cache — statik tip cache yasagi; sahneyle olur, ALC guvenli).
 public sealed class BindingSystem : ISceneSystem
 {
-    Binding[] _active = new Binding[16];
+    BindRecord[] _recs = new BindRecord[64];
     int _count;
     ListBinding[] _lists = new ListBinding[8];
     int _listCount;
     readonly Dictionary<Type, BindSource[]> _sources = new();
-    readonly Dictionary<string, BindSource> _dictSources = new();
     readonly Dictionary<Type, BindTarget[]> _targets = new();
-    readonly Dictionary<string, object> _globals = new();
-    Dictionary<string, Type> _modelTypes;
+    readonly Dictionary<Type, (int Ver, BindingContext Ctx)> _found = new();
+    internal int _version; // hiyerarsi/kapsam degisti: kayitlar context'i yeniden cozer (Scene._structureVersion'a ek)
 
     // Sweep'te yazilan component'ler: sonunda tekil OnValidate (kendi dedupe'u; anim bildirimi degil).
     Component[] _touched = new Component[32];
@@ -394,37 +421,29 @@ public sealed class BindingSystem : ISceneSystem
 
     public int ActiveCount => _count;
     public int ListCount => _listCount;
-    public int GlobalsVersion { get; private set; }
 
-    // Sahne globali: Source "$Ad.yol". Ayni adla tekrar = degistir (binding'ler yeniden cozer).
-    public void SetGlobal(string name, object model)
+    // Hiyerarsi elle degisti / kapsam tasindi: tum kayitlar context'i yeniden bulur.
+    public void Invalidate() => _version++;
+
+    internal void Add(BindRecord b)
     {
-        if (model == null) _globals.Remove(name);
-        else _globals[name] = model;
-        GlobalsVersion++;
-    }
-
-    public object GetGlobal(string name) => _globals.TryGetValue(name, out var m) ? m : null;
-
-    internal void Register(Binding b)
-    {
-        if (b._slot >= 0)
+        if (b.Slot >= 0)
             return;
-        if (_count == _active.Length) Array.Resize(ref _active, _count * 2);
-        b._slot = _count;
-        _active[_count++] = b;
+        if (_count == _recs.Length) Array.Resize(ref _recs, _count * 2);
+        b.Slot = _count;
+        _recs[_count++] = b;
     }
 
-    internal void Unregister(Binding b)
+    internal void Remove(BindRecord b)
     {
-        int i = b._slot;
+        int i = b.Slot;
         if (i < 0)
             return;
         int last = --_count;
-        _active[i] = _active[last];
-        _active[i]._slot = i;
-        _active[last] = null;
-        b._slot = -1;
+        _recs[i] = _recs[last];
+        _recs[i].Slot = i;
+        _recs[last] = null;
+        b.Slot = -1;
     }
 
     internal void Register(ListBinding b)
@@ -458,9 +477,36 @@ public sealed class BindingSystem : ISceneSystem
         _touched[_touchedCount++] = c;
     }
 
+    // Hiyerarside yukari ilk canli BindingContext (self dahil).
+    public static BindingContext FindContext(Transform t)
+    {
+        for (; t != null; t = t.parent)
+        {
+            var go = t._gameObject;
+            if (go == null) continue;
+            var c = go.GetComponent<BindingContext>();
+            if (c != null && !c._destroyed)
+                return c;
+        }
+        return null;
+    }
+
+    // Kacis yolu: sahnedeki ilk T modulu (yapi degismedikce onbellekli). Inspector surukle-birak referansi yerine.
+    public T Find<T>(Scene scene) where T : BindingContext
+    {
+        int ver = scene._structureVersion;
+        if (_found.TryGetValue(typeof(T), out var e) && e.Ver == ver && e.Ctx != null && !e.Ctx._destroyed)
+            return (T)e.Ctx;
+        T r = null;
+        for (int i = 0; i < scene.RootCount && r == null; i++)
+            r = scene.GetRoot(i).GetComponentInChildren<T>();
+        _found[typeof(T)] = (ver, r);
+        return r;
+    }
+
     public void Sync(Scene scene)
     {
-        // Once listeler: dogan gorunumlerin Binding'leri ayni sweep'te (sinir canli okunur) baglanir.
+        // Once listeler: dogan gorunumlerin baglari ayni sweep'te (sinir canli okunur) baglanir.
         for (int i = 0; i < _listCount; i++)
         {
             var l = _lists[i];
@@ -469,14 +515,12 @@ public sealed class BindingSystem : ISceneSystem
             l.Sync(this, scene);
             if (!ReferenceEquals(_lists[i], l)) i--;
         }
-        // Sweep icinde eklenen binding ayni turda islenir; silinen (swap) ayni indekste yeniden okunur.
+        int ver = scene._structureVersion + _version;
         for (int i = 0; i < _count; i++)
         {
-            var b = _active[i];
-            if (b.IsDestroyed)
-                continue;
-            b.Sync(this);
-            if (!ReferenceEquals(_active[i], b)) i--; // sweep icinde disable (Active hedefi) → swap-remove: gelen ayni slotu islesin
+            var b = _recs[i];
+            SyncRecord(b, scene, ver);
+            if (!ReferenceEquals(_recs[i], b)) i--; // sweep icinde dusen kayit (destroy) → swap: gelen ayni slotu islesin
         }
         // Dokunulan component basina tek OnValidate (yazimlar bitti; turetilmis durum tazelenir).
         int n = _touchedCount;
@@ -491,72 +535,119 @@ public sealed class BindingSystem : ISceneSystem
         _touchedSet.Clear();
     }
 
+    void SyncRecord(BindRecord r, Scene scene, int ver)
+    {
+        var c = r.Owner;
+        if (c._destroyed)
+            return;
+        var go = c._gameObject;
+        if (r.Prop == null)
+        {
+            r.Prop = ResolveTarget(scene.Catalog, c.GetType(), r.TargetPath);
+            if (r.Prop == null)
+                return; // bilinmeyen hedef yolu: sessiz (editor gosterir)
+        }
+        if (!go.activeInHierarchy)
+        {
+            // Kapali GO'nun ALTI uyur; GO'nun kendi baglari ebeveyni acikken calisir (Active ile kendini
+            // yeniden acabilmeli; Active/Enabled ayni sweep'te tutarli).
+            var p = go.transform.parent;
+            if (!(p == null || p._gameObject == null || p._gameObject.activeInHierarchy))
+                return;
+        }
+        if (r.StructSeen != ver || r.Ctx == null || r.Ctx._destroyed)
+        {
+            r.StructSeen = ver;
+            var ctx = FindContext(go.transform);
+            if (!ReferenceEquals(ctx, r.Ctx)) { r.Ctx = ctx; r.Model = null; r.Src = null; }
+            if (ctx == null)
+                return; // context yok: yapi degisince yeniden denenir
+        }
+        var model = r.Ctx.Current();
+        if (!ReferenceEquals(model, r.Model) || r.Src == null)
+        {
+            if (r.Model == null || model.GetType() != r.Model.GetType() || r.Src == null)
+                r.Src = Resolve(model.GetType(), r.SourcePath);
+            r.Model = model;
+            r.HasLast = false; // yeni model: ilk okuma hep yazar
+        }
+        if (r.Src == null || r.Src.IsList)
+            return;
+        if (scene.EditMode && r.Src.IsProperty)
+            return; // edit projeksiyonu: property = oyun kodu (statik servislere dokunabilir), yalniz alanlar onizlenir
+        var v = r.Src.Get(model);
+        if (v.Type == BindType.Null)
+            return;
+        bool changed = !r.HasLast || !v.Same(r.Last);
+        long now = 0;
+        if (!changed && r.TimeFmt)
+        {
+            now = LocFormat.NowProvider();
+            changed = now != r.NowSeen;
+        }
+        if (!changed && r.Format != null && r.LocSeen != Localize.Version)
+            changed = true;
+        if (!changed)
+        {
+            // Iki yon: hedef kullanici eliyle degistiyse kaynaga geri yaz (kaynak degismediyse).
+            if (r.Prop.TwoWay && r.HasLast)
+            {
+                var t = r.Prop.Get(c);
+                if (!t.Same(r.LastOut) && r.Src.Set != null && t.TryConvert(r.Src.Type, out var back))
+                {
+                    r.Src.Set(model, back);
+                    r.LastOut = t;
+                    r.Last = r.Src.Get(model); // setter degeri normalize etmis olabilir
+                }
+            }
+            return;
+        }
+        r.Last = v;
+        r.HasLast = true;
+        r.LocSeen = Localize.Version;
+        if (r.TimeFmt) r.NowSeen = now != 0 ? now : LocFormat.NowProvider();
+        BindValue w;
+        if (r.Prop.Type == BindType.String)
+        {
+            if (r.Format != null)
+                w = BindValue.Str(LocFormat.Apply(r.Src.IsEnum && v.Type == BindType.Int ? EnumName(r.Src.ValueType, v.I) : v.Box(), r.Format, Localize.Language, c._loc?.Table));
+            else if (r.Src.IsEnum && v.Type == BindType.Int)
+                w = BindValue.Str(EnumName(r.Src.ValueType, v.I));
+            else if (!v.TryConvert(BindType.String, out w))
+                return;
+        }
+        else if (!v.TryConvert(r.Prop.Type, out w))
+            return; // uyumsuz tur: sessiz (kaynak kiyasi yine de guncel; her frame tekrar denemez)
+        if (r.Prop.Type == BindType.Object && w.Ref != null && !r.Prop.ValueType.IsInstanceOfType(w.Ref))
+            return;
+        r.Prop.Set(c, w);
+        r.LastOut = w;
+        if (!r.Prop.Pseudo)
+            Touch(c);
+    }
+
+    static string EnumName(Type enumType, long v) => Enum.ToObject(enumType, (int)v).ToString();
+
     public void AfterUpdate(Scene scene) { }
     public void BeginRender(Scene scene, RenderQueue queue) { }
     public void EndRender(Scene scene, RenderQueue queue) { }
 
     // ================= kaynak tablolari =================
 
-    public static bool IsDictionaryModel(Type t) => typeof(IDictionary<string, object>).IsAssignableFrom(t);
-
     public BindSource[] SourcesOf(Type modelType)
     {
         if (!_sources.TryGetValue(modelType, out var arr))
-            _sources[modelType] = arr = IsDictionaryModel(modelType) ? Array.Empty<BindSource>() : Build(modelType);
+            _sources[modelType] = arr = Build(modelType);
         return arr;
     }
 
     public BindSource Resolve(Type modelType, string path)
     {
-        if (IsDictionaryModel(modelType))
-            return DictSource(path);
         var arr = SourcesOf(modelType);
         for (int i = 0; i < arr.Length; i++)
             if (string.Equals(arr[i].Path, path, StringComparison.Ordinal))
                 return arr[i];
         return null;
-    }
-
-    // Sozluk modeli: yol = anahtar zinciri ("ME.faceId"); ara dugumler IDictionary<string,object>. Eksik → Null.
-    BindSource DictSource(string path)
-    {
-        if (_dictSources.TryGetValue(path, out var s))
-            return s;
-        var keys = path.Split('.');
-        s = new BindSource { Path = path, Type = BindType.Object, OwnerType = typeof(IDictionary<string, object>), ValueType = typeof(object), Dynamic = true };
-        s.Get = o =>
-        {
-            object cur = o;
-            for (int i = 0; i < keys.Length; i++)
-            {
-                if (cur is not IDictionary<string, object> d || !d.TryGetValue(keys[i], out cur))
-                    return BindValue.Null;
-            }
-            return BindValue.From(cur);
-        };
-        _dictSources[path] = s;
-        return s;
-    }
-
-    // Edit-modu ornegi icin tip adi cozumu: yuklu assembly'lerdeki [Bindable] siniflar (Name ve FullName).
-    public Type ResolveModelType(string name)
-    {
-        if (_modelTypes == null)
-        {
-            _modelTypes = new Dictionary<string, Type>();
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                Type[] types;
-                try { types = asm.GetTypes(); } catch { continue; }
-                foreach (var t in types)
-                    if (t.IsClass && !t.IsAbstract && t.IsDefined(typeof(BindableAttribute), false))
-                    {
-                        _modelTypes[t.FullName] = t;
-                        if (!_modelTypes.ContainsKey(t.Name)) _modelTypes.Add(t.Name, t); // corelib Dictionary'de TryAdd yok
-                    }
-            }
-        }
-        return _modelTypes.TryGetValue(name, out var r) ? r : null;
     }
 
     static BindSource[] Build(Type type)
@@ -566,35 +657,68 @@ public sealed class BindingSystem : ISceneSystem
         return list.ToArray();
     }
 
-    // Public alanlar (base zinciri dahil) + [Bindable] okunabilir property'ler; ic ice [Bindable]/[Serializable]
-    // nesnelere iner (derinlik 6). Koleksiyon = liste kaynagi; taninmayan sinif = Object (referans).
+    // Motor tabanlari: uyeleri binding listesine girmez (gameObject, enabled, Model...).
+    static bool IsEngineBase(Type t) => t == null || t == typeof(object) || t == typeof(ValueType) || t == typeof(Component) || t == typeof(BindingContext);
+
+    // Kok property'nin modeli (Player gibi duz sinif): motor/koleksiyon/asset tipi olmayan herhangi bir sinif.
+    static bool IsModelClass(Type t)
+        => t.IsClass && t != typeof(string) && t != typeof(object) && !t.IsArray && !typeof(IEnumerable).IsAssignableFrom(t)
+            && !typeof(Component).IsAssignableFrom(t) && t != typeof(GameObject) && !typeof(IAsset).IsAssignableFrom(t)
+            && !typeof(Delegate).IsAssignableFrom(t);
+
+    // Public alanlar + public okunabilir property'ler (base zinciri, motor tabanlari haric; [HideInBind] atlanir);
+    // ic ice [Serializable]/[Asset] nesnelere iner (derinlik 6). Koleksiyon = liste kaynagi; taninmayan sinif = Object.
     static void Walk(Type owner, Type type, string prefix, List<FieldInfo> chain, List<BindSource> list, int depth)
     {
-        var fields = new List<FieldInfo>();
-        for (var t = type; t != null && t != typeof(object); t = t.BaseType)
+        var types = new List<Type>();
+        for (var t = type; !IsEngineBase(t); t = t.BaseType)
+            types.Insert(0, t); // taban once: sira kararli
+        foreach (var t in types)
+        {
             foreach (var fi in Reflect.DeclaredInstanceFields(t))
-                if (fi.IsPublic)
-                    fields.Add(fi);
-        foreach (var fi in fields)
-        {
-            string path = prefix + fi.Name;
-            chain.Add(fi);
-            if (TryType(fi.FieldType, out var k))
-                AddSource(list, owner, path, k, fi.FieldType, chain.ToArray(), null);
-            else if (IsList(fi.FieldType))
-                AddList(list, owner, path, fi.FieldType, chain.ToArray(), null);
-            else if (depth < 6 && IsNested(fi.FieldType))
-                Walk(owner, fi.FieldType, path + ".", chain, list, depth + 1);
-            chain.RemoveAt(chain.Count - 1);
+            {
+                if (!fi.IsPublic || fi.IsDefined(typeof(HideInBindAttribute), false))
+                    continue;
+                string path = prefix + fi.Name;
+                chain.Add(fi);
+                if (TryType(fi.FieldType, out var k))
+                    AddSource(list, owner, path, k, fi.FieldType, chain.ToArray(), null);
+                else if (IsList(fi.FieldType))
+                    AddList(list, owner, path, fi.FieldType, chain.ToArray(), null);
+                else if (depth < 6 && IsNested(fi.FieldType))
+                    Walk(owner, fi.FieldType, path + ".", chain, list, depth + 1);
+                chain.RemoveAt(chain.Count - 1);
+            }
+            foreach (var pi in t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (pi.GetMethod == null || !pi.GetMethod.IsPublic || IsIndexer(pi) || pi.IsDefined(typeof(HideInBindAttribute), false))
+                    continue;
+                string path = prefix + pi.Name;
+                if (TryType(pi.PropertyType, out var k))
+                    AddSource(list, owner, path, k, pi.PropertyType, chain.ToArray(), pi);
+                else if (IsList(pi.PropertyType))
+                    AddList(list, owner, path, pi.PropertyType, chain.ToArray(), pi);
+                else if (depth < 1 && chain.Count == 0 && IsModelClass(pi.PropertyType))
+                    WalkProperty(owner, pi, path + ".", list); // "Me.Money": bir seviye model property'si
+            }
         }
-        foreach (var pi in Reflect.InstanceProperties(type))
+    }
+
+    // Kok property'nin (Player Me => Session.ME) alanlari: getter her okumada cagrilir, sonra alan zinciri.
+    static void WalkProperty(Type owner, PropertyInfo root, string prefix, List<BindSource> list)
+    {
+        var getRoot = Reflect.ModelGetter<object>(Array.Empty<FieldInfo>(), root);
+        var inner = new List<BindSource>();
+        Walk(root.PropertyType, root.PropertyType, "", new List<FieldInfo>(), inner, 1);
+        foreach (var s in inner)
         {
-            if (pi.GetMethod == null || IsIndexer(pi) || !pi.IsDefined(typeof(BindableAttribute), false))
-                continue;
-            if (TryType(pi.PropertyType, out var k))
-                AddSource(list, owner, prefix + pi.Name, k, pi.PropertyType, chain.ToArray(), pi);
-            else if (IsList(pi.PropertyType))
-                AddList(list, owner, prefix + pi.Name, pi.PropertyType, chain.ToArray(), pi);
+            var g = s.Get;
+            list.Add(new BindSource
+            {
+                Path = prefix + s.Path, Type = s.Type, OwnerType = owner, ValueType = s.ValueType, IsList = s.IsList, IsProperty = true,
+                Chain = s.Chain, Leaf = s.Leaf, Root = getRoot,
+                Get = o => { var m = getRoot(o); return m == null ? BindValue.Null : g(m); },
+            });
         }
     }
 
@@ -612,14 +736,14 @@ public sealed class BindingSystem : ISceneSystem
     {
         var g = Reflect.ModelGetter<object>(chain, leaf);
         list.Add(new BindSource { Path = path, Type = BindType.Object, IsList = true, OwnerType = owner, ValueType = valueType,
-            Get = o => BindValue.Obj(g(o)) });
+            IsProperty = leaf != null, Chain = chain, Leaf = leaf, Get = o => BindValue.Obj(g(o)) });
     }
 
     static bool IsNested(Type t)
-        => !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !t.IsArray
+        => !t.IsPrimitive && !t.IsEnum && t != typeof(string) && !t.IsArray && t != typeof(object)
             && !typeof(IEnumerable).IsAssignableFrom(t)
             && !typeof(Component).IsAssignableFrom(t) && t != typeof(GameObject)
-            && (t.IsDefined(typeof(BindableAttribute), false) || (t.Attributes & TypeAttributes.Serializable) != 0);
+            && (t.IsClass || t.IsValueType) && (t.Attributes & TypeAttributes.Serializable) != 0;
 
     // Yaprak tur eslemesi (kaynak ve hedef ortak). Ic ice nesne/koleksiyon → false (cagiran karar verir).
     static bool TryType(Type t, out BindType k)
@@ -642,7 +766,7 @@ public sealed class BindingSystem : ISceneSystem
     // Tam tipli getter: AOT'de Ref<T> alan tipiyle birebir olmali (genisletme yok); enum → int.
     static void AddSource(List<BindSource> list, Type owner, string path, BindType kind, Type vt, FieldInfo[] chain, PropertyInfo leaf)
     {
-        var s = new BindSource { Path = path, Type = kind, OwnerType = owner, ValueType = vt };
+        var s = new BindSource { Path = path, Type = kind, OwnerType = owner, ValueType = vt, IsProperty = leaf != null, Chain = chain, Leaf = leaf };
         if (vt == typeof(int) || vt.IsEnum) { var g = Reflect.ModelGetter<int>(chain, leaf); s.Get = o => BindValue.Int(g(o)); }
         else if (vt == typeof(long)) { var g = Reflect.ModelGetter<long>(chain, leaf); s.Get = o => BindValue.Int(g(o)); }
         else if (vt == typeof(short)) { var g = Reflect.ModelGetter<short>(chain, leaf); s.Get = o => BindValue.Int(g(o)); }
@@ -660,6 +784,24 @@ public sealed class BindingSystem : ISceneSystem
         else if (vt == typeof(Color)) { var g = Reflect.ModelGetter<Color>(chain, leaf); s.Get = o => BindValue.Col(g(o)); }
         else { var g = Reflect.ModelGetter<object>(chain, leaf); s.Get = o => BindValue.Obj(g(o)); }
         list.Add(s);
+    }
+
+    // Iki yonlu bag: kaynak yazicisi (BindValue kaynak turunde gelir; TryConvert kayitta ONCE yapilir).
+    internal static Action<object, BindValue> BuildSourceSetter(Type vt, FieldInfo[] chain, PropertyInfo leaf)
+    {
+        if (vt == typeof(int) || vt.IsEnum) { var s = Reflect.ModelSetter<int>(chain, leaf); return (o, v) => s(o, (int)v.I); }
+        if (vt == typeof(long)) { var s = Reflect.ModelSetter<long>(chain, leaf); return (o, v) => s(o, v.I); }
+        if (vt == typeof(short)) { var s = Reflect.ModelSetter<short>(chain, leaf); return (o, v) => s(o, (short)v.I); }
+        if (vt == typeof(byte)) { var s = Reflect.ModelSetter<byte>(chain, leaf); return (o, v) => s(o, (byte)v.I); }
+        if (vt == typeof(float)) { var s = Reflect.ModelSetter<float>(chain, leaf); return (o, v) => s(o, (float)v.F); }
+        if (vt == typeof(double)) { var s = Reflect.ModelSetter<double>(chain, leaf); return (o, v) => s(o, v.F); }
+        if (vt == typeof(bool)) { var s = Reflect.ModelSetter<bool>(chain, leaf); return (o, v) => s(o, v.I != 0); }
+        if (vt == typeof(string)) { var s = Reflect.ModelSetter<string>(chain, leaf); return (o, v) => s(o, (string)v.Ref); }
+        if (vt == typeof(Vec2)) { var s = Reflect.ModelSetter<Vec2>(chain, leaf); return (o, v) => s(o, v.ToVec2()); }
+        if (vt == typeof(Vec3)) { var s = Reflect.ModelSetter<Vec3>(chain, leaf); return (o, v) => s(o, v.ToVec3()); }
+        if (vt == typeof(Vec4)) { var s = Reflect.ModelSetter<Vec4>(chain, leaf); return (o, v) => s(o, v.V); }
+        if (vt == typeof(Color)) { var s = Reflect.ModelSetter<Color>(chain, leaf); return (o, v) => s(o, v.ToColor()); }
+        return null;
     }
 
     // ================= hedef tablolari =================
@@ -683,6 +825,9 @@ public sealed class BindingSystem : ISceneSystem
                 return arr[i];
         return null;
     }
+
+    public static BindTarget ActiveTarget => _active_;
+    public static BindTarget EnabledTarget => _enabled_;
 
     // Pseudo hedefler: oyun tipi tutmaz, statik guvenli.
     static readonly BindTarget _active_ = new()
@@ -709,13 +854,13 @@ public sealed class BindingSystem : ISceneSystem
             // Semaya girmeyen public alanlar (ornegin long: serilesmez ama baglanir).
             foreach (var fi in Reflect.DeclaredInstanceFields(t))
             {
-                if (!fi.IsPublic || fi.IsInitOnly || !TryType(fi.FieldType, out var k) || Exists(list, fi.Name))
+                if (!fi.IsPublic || fi.IsInitOnly || fi.IsDefined(typeof(HideInBindAttribute), false) || !TryType(fi.FieldType, out var k) || Exists(list, fi.Name))
                     continue;
                 AddTarget(list, type, fi.Name, k, fi.FieldType, new[] { fi }, null);
             }
             foreach (var pi in t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                if (IsIndexer(pi) || pi.GetMethod == null || pi.SetMethod == null || !pi.SetMethod.IsPublic)
+                if (IsIndexer(pi) || pi.GetMethod == null || pi.SetMethod == null || !pi.SetMethod.IsPublic || pi.IsDefined(typeof(HideInBindAttribute), false))
                     continue;
                 if (!TryType(pi.PropertyType, out var k) || Exists(list, pi.Name))
                     continue;
@@ -738,7 +883,7 @@ public sealed class BindingSystem : ISceneSystem
         {
             string path = prefix + f.Name;
             var fi = f.Info ?? Reflect.FindField(f.DeclaringType, f.Name);
-            if (fi == null)
+            if (fi == null || fi.IsDefined(typeof(HideInBindAttribute), false))
                 continue;
             chain.Add(fi);
             if (f.Kind == SerializedType.Kind.Object && f.Nested != null && depth < 6)
@@ -750,29 +895,36 @@ public sealed class BindingSystem : ISceneSystem
     }
 
     // Tam tipli setter (AOT Ref<T> birebir); BindValue → alan tipi daraltma burada. Donusum (Int→Float vb.)
-    // Binding'de TryConvert ile ONCE yapilir: Set hep kendi turunde BindValue alir.
+    // kayitta TryConvert ile ONCE yapilir: Set hep kendi turunde BindValue alir. [BindTwoWay] uyede Get de kurulur.
     static void AddTarget(List<BindTarget> list, Type owner, string path, BindType kind, Type vt, FieldInfo[] chain, PropertyInfo pi)
     {
         var t = new BindTarget { Path = path, Type = kind, OwnerType = owner, ValueType = vt };
-        if (vt == typeof(int) || vt.IsEnum) { var s = Setter<int>(chain, pi); t.Set = (c, v) => s(c, (int)v.I); }
-        else if (vt == typeof(long)) { var s = Setter<long>(chain, pi); t.Set = (c, v) => s(c, v.I); }
+        MemberInfo leaf = pi != null ? pi : chain[chain.Length - 1];
+        t.TwoWay = leaf.IsDefined(typeof(BindTwoWayAttribute), false);
+        if (vt == typeof(int) || vt.IsEnum) { var s = Setter<int>(chain, pi); t.Set = (c, v) => s(c, (int)v.I); if (t.TwoWay) { var g = Getter<int>(chain, pi); t.Get = c => BindValue.Int(g(c)); } }
+        else if (vt == typeof(long)) { var s = Setter<long>(chain, pi); t.Set = (c, v) => s(c, v.I); if (t.TwoWay) { var g = Getter<long>(chain, pi); t.Get = c => BindValue.Int(g(c)); } }
         else if (vt == typeof(short)) { var s = Setter<short>(chain, pi); t.Set = (c, v) => s(c, (short)v.I); }
         else if (vt == typeof(byte)) { var s = Setter<byte>(chain, pi); t.Set = (c, v) => s(c, (byte)v.I); }
         else if (vt == typeof(sbyte)) { var s = Setter<sbyte>(chain, pi); t.Set = (c, v) => s(c, (sbyte)v.I); }
         else if (vt == typeof(ushort)) { var s = Setter<ushort>(chain, pi); t.Set = (c, v) => s(c, (ushort)v.I); }
         else if (vt == typeof(uint)) { var s = Setter<uint>(chain, pi); t.Set = (c, v) => s(c, (uint)v.I); }
-        else if (vt == typeof(float)) { var s = Setter<float>(chain, pi); t.Set = (c, v) => s(c, (float)v.F); }
-        else if (vt == typeof(double)) { var s = Setter<double>(chain, pi); t.Set = (c, v) => s(c, v.F); }
-        else if (vt == typeof(bool)) { var s = Setter<bool>(chain, pi); t.Set = (c, v) => s(c, v.I != 0); }
-        else if (vt == typeof(string)) { var s = Setter<string>(chain, pi); t.Set = (c, v) => s(c, (string)v.Ref); }
+        else if (vt == typeof(float)) { var s = Setter<float>(chain, pi); t.Set = (c, v) => s(c, (float)v.F); if (t.TwoWay) { var g = Getter<float>(chain, pi); t.Get = c => BindValue.Float(g(c)); } }
+        else if (vt == typeof(double)) { var s = Setter<double>(chain, pi); t.Set = (c, v) => s(c, v.F); if (t.TwoWay) { var g = Getter<double>(chain, pi); t.Get = c => BindValue.Float(g(c)); } }
+        else if (vt == typeof(bool)) { var s = Setter<bool>(chain, pi); t.Set = (c, v) => s(c, v.I != 0); if (t.TwoWay) { var g = Getter<bool>(chain, pi); t.Get = c => BindValue.Bool(g(c)); } }
+        else if (vt == typeof(string)) { var s = Setter<string>(chain, pi); t.Set = (c, v) => s(c, (string)v.Ref); if (t.TwoWay) { var g = Getter<string>(chain, pi); t.Get = c => BindValue.Str(g(c)); } }
         else if (vt == typeof(Vec2)) { var s = Setter<Vec2>(chain, pi); t.Set = (c, v) => s(c, v.ToVec2()); }
         else if (vt == typeof(Vec3)) { var s = Setter<Vec3>(chain, pi); t.Set = (c, v) => s(c, v.ToVec3()); }
         else if (vt == typeof(Vec4)) { var s = Setter<Vec4>(chain, pi); t.Set = (c, v) => s(c, v.V); }
         else if (vt == typeof(Color)) { var s = Setter<Color>(chain, pi); t.Set = (c, v) => s(c, v.ToColor()); }
         else { var s = Setter<object>(chain, pi); t.Set = (c, v) => s(c, v.Ref); }
+        if (t.Get == null)
+            t.TwoWay = false; // desteklenmeyen turde iki yon yok
         list.Add(t);
     }
 
     static Action<Component, T> Setter<T>(FieldInfo[] chain, PropertyInfo pi)
         => pi != null ? Reflect.PropertySetter<T>(pi) : Reflect.FieldSetter<T>(chain);
+
+    static Func<Component, T> Getter<T>(FieldInfo[] chain, PropertyInfo pi)
+        => pi != null ? Reflect.PropertyGetter<T>(pi) : Reflect.FieldGetter<T>(chain);
 }

@@ -29,6 +29,7 @@ namespace DigitoyEngine;
 //        u16 nComp, comp[]
 //   comp: u16 type, u8 enabled, i32 byteLen (atlama icin), u16 nField, { u16 idx, value }[]
 //         u16 nLoc, { u16 fieldIdx, i32 keyStr }[]     (v3: ceviri baglari "<alan>@loc")
+//         u16 nBind, { i32 pathStr, i32 specStr }[]    (v4: veri baglari "<alan>@bind: yol|bicim"; yol sema disi olabilir: Active/Label)
 //   value (Kind'e gore): Float f32 | Int i32 | Bool u8 | String i32 str | Enum i32 |
 //        Vec2 2f | Vec3 3f | Vec4 4f | Color 4u8 | Asset i32 str (-1 null) |
 //        GoRef i32 id (0 null) | CompRef i32 id, u16 sira | List i32 n (-1 null) + eleman[] |
@@ -37,7 +38,7 @@ namespace DigitoyEngine;
 public static unsafe class SceneBinary
 {
     public const int Magic = 0x4E435344; // "DSCN"
-    public const int Version = 3;
+    public const int Version = 4;
 
     public static bool IsBaked(byte[] data)
         => data != null && data.Length >= 8 && ReadI32(data, 0) == Magic;
@@ -190,6 +191,14 @@ public static unsafe class SceneBinary
                     int ks = r.I32();
                     if (pf.Target != null && ks >= 0)
                         Localize.Bind(c, pf.Target, locTable, strs[ks]);
+                }
+                int nBind = r.U16();
+                for (int bi = 0; bi < nBind; bi++)
+                {
+                    int ps = r.I32();
+                    int ss = r.I32();
+                    if (ps >= 0 && ss >= 0)
+                        Bindings.Bind(c, strs[ps], strs[ss]);
                 }
                 r.Pos = end;
             }
@@ -581,6 +590,7 @@ public static unsafe class SceneBinary
                 int start = body.Length;
                 WriteFields(body, cd.Props, e.Schema, doc, baked, Str, AssetStr, warn, cd.Type);
                 WriteLocBindings(body, cd.Props, e.Schema, Str, warn, cd.Type);
+                WriteDataBindings(body, cd.Props, Str);
                 body.Patch4(lenPos, body.Length - start);
             }
         }
@@ -638,8 +648,8 @@ public static unsafe class SceneBinary
         int n = 0;
         foreach (var kv in props)
         {
-            if (Localize.LocPropField(kv.Key) != null)
-                continue; // ceviri bagi: WriteLocBindings (sahne) yazar; asset nesnesinde anlamsiz, sessiz atla
+            if (Localize.LocPropField(kv.Key) != null || Bindings.BindPropField(kv.Key) != null)
+                continue; // yan prop'lar: WriteLocBindings/WriteDataBindings (sahne) yazar; asset nesnesinde anlamsiz, sessiz atla
             if (HasLocBinding(props, kv.Key))
                 continue; // bagli alanin metni tabloda; baked'e yazilmaz
             var f = SerializedType.Find(schema, kv.Key);
@@ -687,6 +697,23 @@ public static unsafe class SceneBinary
                 continue;
             }
             w.U16((ushort)Array.IndexOf(schema, f));
+            w.I32(str(kv.Value.Scalar));
+            n++;
+        }
+        w.Patch2(countPos, n);
+    }
+
+    // "<alan>@bind: yol|bicim" prop'lari -> { i32 pathStr, i32 specStr }[]; bos spec atlanir (cozumleme runtime'da).
+    static void WriteDataBindings(Writer w, List<KeyValuePair<string, DocNode>> props, Func<string, int> str)
+    {
+        int countPos = w.Reserve2();
+        int n = 0;
+        foreach (var kv in props)
+        {
+            var path = Bindings.BindPropField(kv.Key);
+            if (path == null || string.IsNullOrEmpty(kv.Value?.Scalar))
+                continue;
+            w.I32(str(path));
             w.I32(str(kv.Value.Scalar));
             n++;
         }

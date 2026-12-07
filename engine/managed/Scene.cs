@@ -32,6 +32,10 @@ public sealed class Scene
     // (Awake/OnEnable/Start/OnDisable/OnDestroy) KOSMAZ — oyun mantigi doc gorunumunu bozamaz.
     // Spawn'dan ONCE ayarlanir (Awake spawn aninda); Update(simulate:false) ile birlikte kullanilir.
     public bool EditMode;
+    // Hiyerarsi/component yapisi her degistiginde artar (SetParent, component ekle/cikar): yapiya bagli
+    // onbellekler (binding context cozumu) bununla tazelenir.
+    internal int _structureVersion;
+    public int StructureVersion => _structureVersion;
 
     bool Runs(Component c, LifecycleFlags hook)
         => (c._flags & hook) != 0 && (!EditMode || (c._flags & LifecycleFlags.EditMode) != 0);
@@ -562,6 +566,8 @@ public sealed class Scene
         c.CancelDestroyToken();
         if (c._loc != null)
             Localize.Unbind(c);
+        if (c._bind != null)
+            Bindings.UnbindAll(c);
         c._gameObject?.RemoveComponent(c);
     }
 
@@ -588,6 +594,8 @@ public sealed class Scene
             c.CancelDestroyToken();
             if (c._loc != null)
                 Localize.Unbind(c);
+            if (c._bind != null)
+                Bindings.UnbindAll(c);
         }
         go.MarkDestroyed();
     }

@@ -128,6 +128,9 @@ public sealed partial class SceneDoc
             // Canli ceviri baglari: "<alan>@loc: key" (prefab yaratma/capture bagi kaybetmez).
             for (var b = c._loc; b != null; b = b.Next)
                 cd.Props.Add(new(b.Field.Name + Localize.PropSuffix, DocNode.Scal(b.Key)));
+            // Veri baglari: "<alan>@bind: yol|bicim" (alanin authored degeri de yazilir: edit onizlemesi).
+            for (var b = c._bind; b != null; b = b.Next)
+                cd.Props.Add(new(b.TargetPath + Bindings.PropSuffix, DocNode.Scal(b.Spec)));
             g.Components.Add(cd);
         }
 
@@ -227,6 +230,9 @@ public sealed partial class SceneDoc
                     var fieldName = Localize.LocPropField(kv.Key);
                     if (fieldName != null)
                         Localize.Bind(c, SerializedType.Find(entry.Schema, fieldName), locTable, kv.Value?.Scalar);
+                    var bindPath = Bindings.BindPropField(kv.Key);
+                    if (bindPath != null)
+                        Bindings.Bind(c, bindPath, kv.Value?.Scalar); // deger ilk Sync'te yazilir
                 }
             }
             if (!g.Active)

@@ -6,24 +6,23 @@ using DigitoyEngine;
 
 namespace DigitoyEditor;
 
-// Pull binding testleri (Binding / BindingContext / BindingSystem): izole sahne, Scene.Update elle.
+// Modul-binding testleri (BindingContext / Bindings / BindingSystem / ListBinding / MovieClip.Label): izole sahne,
+// Scene.Update elle.
 public static class BindingTests
 {
     static int _pass, _fail;
 
-    [Bindable]
-    public sealed class LobbyModel
+    public enum LobbyState { Idle, Ready, Playing }
+
+    // Model sinifi (modul property'sinin arkasindaki duz veri): "Me.Money" yolu
+    public sealed class PlayerModel : IListKey
     {
-        public int Total;
+        public long Id;
+        public string Name;
+        public int Score;
+        public bool IsReady;
         public long Money;
-        public string Title = "sample";
-        public bool Open;
-        public float Alpha = 1f;
-        public Color Tint = new(255, 0, 0, 255);
-        public Pos Position;
-        [Bindable] public string Summary => Open ? "open" : "closed";
-        [Bindable] public float Half => Alpha * 0.5f;
-        public string NotBound => "x"; // isaretsiz property: tabloya girmez
+        public long ListKey => Id;
     }
 
     [Serializable]
@@ -32,25 +31,31 @@ public static class BindingTests
         public Vec3 P;
     }
 
-    [Bindable]
-    public sealed class OtherModel
+    [AddComponentMenu("")]
+    public sealed class LobbyModule : BindingContext
+    {
+        public int Total;
+        public long Money;
+        public string Title = "sample";
+        public bool Open;
+        public float Alpha = 1f;
+        public Color Tint = new(255, 0, 0, 255);
+        public Pos Position;
+        public LobbyState State;
+        public List<PlayerModel> Players = new();
+        [HideInBind] public int Secret;
+        public PlayerModel Player; // alan olarak model: ic ice yol degil (Serializable degil) → Object
+        public string Summary => Open ? "open" : "closed";
+        public float Half => Alpha * 0.5f;
+        public PlayerModel Me => Player; // property kokunden bir seviye: "Me.Money"
+        public List<PlayerModel> Ready => Players.FindAll(p => p.IsReady);
+        public int Hidden { get; private set; } // private getter yok ama set private: kaynak olarak girer (okunur)
+    }
+
+    [AddComponentMenu("")]
+    public sealed class OtherModule : BindingContext
     {
         public int Total = 99;
-    }
-
-    [Bindable]
-    public sealed class RoomModel
-    {
-        public List<PlayerModel> Players = new();
-        [Bindable] public List<PlayerModel> Ready => Players.FindAll(p => p.IsReady);
-    }
-
-    [Bindable]
-    public sealed class PlayerModel
-    {
-        public string Name;
-        public int Score;
-        public bool IsReady;
     }
 
     [AddComponentMenu("")]
@@ -64,6 +69,7 @@ public static class BindingTests
         public Color Tint;
         public Vec3 P;
         public int Validated;
+        [BindTwoWay] public bool On;
         public string Label { get; set; } = "";
         protected internal override void OnValidate() => Validated++;
     }
@@ -78,13 +84,15 @@ public static class BindingTests
 
         SourceTable(s);
         ContextPropagation(s);
-        DictionaryModel(s);
+        NestedModelProperty(s);
         NearestContextWins(s);
-        Globals(s);
         ModelSwap(s);
         Pseudo(s);
         Lifetime(s);
-        EditModeSample(catalog);
+        EditModeFields(catalog);
+        EnumAndFormat(s);
+        ClipLabel(s);
+        TwoWay(s);
         ListViews(s);
         ZeroAlloc(s);
 
@@ -102,66 +110,72 @@ public static class BindingTests
     static void SourceTable(Scene s)
     {
         var sys = s.GetSystem<BindingSystem>();
-        Check(sys.Resolve(typeof(LobbyModel), "Total")?.Type == BindType.Int, "alan Int");
-        Check(sys.Resolve(typeof(LobbyModel), "Money")?.Type == BindType.Int, "long alan Int (kayipsiz)");
-        Check(sys.Resolve(typeof(LobbyModel), "Title")?.Type == BindType.String, "alan String");
-        Check(sys.Resolve(typeof(LobbyModel), "Position.P")?.Type == BindType.Vec3, "ic ice struct yolu");
-        Check(sys.Resolve(typeof(LobbyModel), "Summary")?.Type == BindType.String, "[Bindable] property");
-        Check(sys.Resolve(typeof(LobbyModel), "NotBound") == null, "isaretsiz property tabloda yok");
-        var m = new LobbyModel { Open = true, Money = 9_007_199_254_740_993L };
-        Check(sys.Resolve(typeof(LobbyModel), "Summary").Get(m).Ref as string == "open", "property getter okur");
-        Check(sys.Resolve(typeof(LobbyModel), "Money").Get(m).I == 9_007_199_254_740_993L, "long 2^53+1 kayipsiz");
-        // hedef tarafi: sema alanlari + public property + pseudo; anim tablosuyla iliskisiz
+        Check(sys.Resolve(typeof(LobbyModule), "Total")?.Type == BindType.Int, "alan Int");
+        Check(sys.Resolve(typeof(LobbyModule), "Money")?.Type == BindType.Int, "long alan Int (kayipsiz)");
+        Check(sys.Resolve(typeof(LobbyModule), "Title")?.Type == BindType.String, "alan String");
+        Check(sys.Resolve(typeof(LobbyModule), "Position.P")?.Type == BindType.Vec3, "ic ice struct yolu");
+        Check(sys.Resolve(typeof(LobbyModule), "State")?.IsEnum == true, "enum alani Int + IsEnum");
+        Check(sys.Resolve(typeof(LobbyModule), "Summary")?.Type == BindType.String && sys.Resolve(typeof(LobbyModule), "Summary").IsProperty, "public property kaynak");
+        Check(sys.Resolve(typeof(LobbyModule), "Secret") == null, "[HideInBind] tabloda yok");
+        Check(sys.Resolve(typeof(LobbyModule), "Model") == null && sys.Resolve(typeof(LobbyModule), "enabled") == null, "motor tabani uyeleri tabloda yok");
+        Check(sys.Resolve(typeof(LobbyModule), "Players")?.IsList == true, "List<T> alani liste kaynagi");
+        Check(sys.Resolve(typeof(LobbyModule), "Ready")?.IsList == true, "liste property kaynagi");
+        Check(sys.Resolve(typeof(LobbyModule), "Me.Money")?.Type == BindType.Int, "property koku + alan: Me.Money");
+        Check(sys.Resolve(typeof(LobbyModule), "Me.ListKey")?.Type == BindType.Int, "property koku + property: Me.ListKey");
+        var m = new LobbyModule { Open = true, Money = 9_007_199_254_740_993L, Player = new PlayerModel { Money = 7 } };
+        Check(sys.Resolve(typeof(LobbyModule), "Summary").Get(m).Ref as string == "open", "property getter okur");
+        Check(sys.Resolve(typeof(LobbyModule), "Money").Get(m).I == 9_007_199_254_740_993L, "long 2^53+1 kayipsiz");
+        Check(sys.Resolve(typeof(LobbyModule), "Me.Money").Get(m).I == 7, "Me.Money okur");
+        m.Player = null;
+        Check(sys.Resolve(typeof(LobbyModule), "Me.Money").Get(m).Type == BindType.Null, "Me null → Null (yazilmaz)");
+        // hedef tarafi
         Check(sys.ResolveTarget(s.Catalog, typeof(View), "Text")?.Type == BindType.String, "hedef String alan");
         Check(sys.ResolveTarget(s.Catalog, typeof(View), "Big")?.Type == BindType.Int, "hedef long alan");
         Check(sys.ResolveTarget(s.Catalog, typeof(View), "Label")?.Type == BindType.String, "hedef public property");
         Check(sys.ResolveTarget(s.Catalog, typeof(View), "Active")?.Pseudo == true, "pseudo Active");
-        Check(sys.ResolveTarget(s.Catalog, typeof(View), "Validated") != null && sys.ResolveTarget(s.Catalog, typeof(View), "Yok") == null, "bilinmeyen yol null");
-        Check(AnimRegistry.Find(s.Catalog, typeof(View), "Text") == null && AnimRegistry.Find(s.Catalog, typeof(View), "Count") != null,
-            "anim tablosu degismedi (String keyframe'lenmez)");
-        // sozluk modeli: anahtar zinciri, calisma zamani turu
-        var d = new Dictionary<string, object> { ["ME"] = new Dictionary<string, object> { ["name"] = "oz", ["money"] = 12L, ["ok"] = true } };
-        var src = sys.Resolve(d.GetType(), "ME.name");
-        Check(src != null && src.Dynamic && src.Get(d).Type == BindType.String && (string)src.Get(d).Ref == "oz", "sozluk: ic ice string");
-        Check(sys.Resolve(d.GetType(), "ME.money").Get(d).I == 12, "sozluk: long");
-        Check(sys.Resolve(d.GetType(), "ME.yok").Get(d).Type == BindType.Null, "sozluk: eksik anahtar Null");
-        Check(sys.Resolve(d.GetType(), "ME.ok.x").Get(d).Type == BindType.Null, "sozluk: ara dugum sozluk degil → Null");
+        Check(sys.ResolveTarget(s.Catalog, typeof(View), "On")?.TwoWay == true && sys.ResolveTarget(s.Catalog, typeof(View), "Count")?.TwoWay == false, "[BindTwoWay] isareti");
+        Check(sys.ResolveTarget(s.Catalog, typeof(View), "Yok") == null, "bilinmeyen yol null");
+        Check(sys.ResolveTarget(s.Catalog, typeof(MovieClip), "Label")?.Type == BindType.String, "MovieClip.Label hedef");
+        // spec ayristirma
+        Check(Bindings.Split("Money|number:short", out var p, out var f) && p == "Money" && f == "number:short", "spec: yol|bicim");
+        Check(Bindings.Split(" Money ", out p, out f) && p == "Money" && f == null, "spec: yalniz yol");
+        Check(!Bindings.Split("", out _, out _) && !Bindings.Split("|x", out _, out _), "bos spec gecersiz");
+        Check(Bindings.BindPropField("Text@bind") == "Text" && Bindings.BindPropField("Text") == null, "@bind prop adi");
         // donusum kurallari
         Check(BindValue.Int(7).TryConvert(BindType.String, out var cv) && (string)cv.Ref == "7", "Int→String");
         Check(BindValue.Float(2.5).TryConvert(BindType.String, out cv) && (string)cv.Ref == "2.5", "Float→String invariant");
         Check(BindValue.Int(3).TryConvert(BindType.Bool, out cv) && cv.I == 1, "Int→Bool");
+        Check(BindValue.Str("x").TryConvert(BindType.Bool, out cv) && cv.I == 1 && BindValue.Str("").TryConvert(BindType.Bool, out cv) && cv.I == 0, "String→Bool (bos=false)");
         Check(!BindValue.Str("3").TryConvert(BindType.Int, out _), "String→Int yok");
         Check(!BindValue.Vec(new Vec3(1, 2, 3)).TryConvert(BindType.Vec2, out _), "Vec3→Vec2 yok");
     }
 
-    static (GameObject root, View view, Binding b, LobbyModel m) Setup(Scene s, string name)
+    static (GameObject root, View view, LobbyModule m) Setup(Scene s, string name)
     {
         var root = new GameObject(name + "-root");
-        var m = new LobbyModel();
-        root.AddComponent<BindingContext>().SetModel(m);
+        var m = root.AddComponent<LobbyModule>();
         var child = new GameObject(name + "-child");
         child.transform.SetParent(root.transform, false);
         var view = child.AddComponent<View>();
-        var b = child.AddComponent<Binding>();
-        return (root, view, b, m);
+        return (root, view, m);
     }
 
     static void ContextPropagation(Scene s)
     {
-        var (root, view, b, m) = Setup(s, "ctx");
-        b.Add(view, "Text", "Title");
-        b.Add(view, "Count", "Total");
-        b.Add(view, "Alpha", "Total");     // Int → Float
-        b.Add(view, "Shown", "Open");
-        b.Add(view, "Tint", "Tint");
-        b.Add(view, "P", "Position.P");
-        b.Add(view, "Text", "NotBound");   // cozulmez, sessiz atlanir
+        var (root, view, m) = Setup(s, "ctx");
+        Bindings.Bind(view, "Text", "Title");
+        Bindings.Bind(view, "Count", "Total");
+        Bindings.Bind(view, "Alpha", "Total");     // Int → Float
+        Bindings.Bind(view, "Shown", "Open");
+        Bindings.Bind(view, "Tint", "Tint");
+        Bindings.Bind(view, "P", "Position.P");
+        Bindings.Bind(view, "Big", "Yok");         // cozulmez, sessiz
+        Check(Bindings.CountOf(view) == 7 && Bindings.SpecOf(view, "Count") == "Total", "kayit zinciri + SpecOf");
         m.Total = 5; m.Title = "hello"; m.Open = true; m.Position.P = new Vec3(1, 2, 3);
         s.Update(0f);
         Check(view.Text == "hello" && view.Count == 5 && view.Alpha == 5f && view.Shown && view.P.z == 3f && view.Tint.r == 255,
             "ilk frame: tum degerler yazildi");
         Check(view.Validated == 1, "frame sonunda TEK OnValidate (" + view.Validated + ")");
-        Check(b.ResolvedCount == 7, "hedefi cozulen bind sayisi 7 (kaynak cozumu model-bagimli, tembel) (" + b.ResolvedCount + ")");
         s.Update(0f);
         Check(view.Validated == 1, "degisiklik yoksa yazim/OnValidate yok");
         m.Total = 7;
@@ -171,131 +185,110 @@ public static class BindingTests
         m.Title = new string("hello".ToCharArray());
         s.Update(0f);
         Check(view.Validated == 2, "ayni icerikli yeni string degisiklik degil");
-        // computed property
-        b.Add(view, "Text", "Summary");
+        Bindings.Bind(view, "Text", "Summary"); // ayni hedef: kayit guncellenir
+        Check(Bindings.CountOf(view) == 7, "ayni hedefe yeniden Bind kayit sayisini artirmaz");
         s.Update(0f);
         Check(view.Text == "open", "computed property bagi");
         m.Open = false;
         s.Update(0f);
         Check(view.Text == "closed", "computed property degisimi izlenir");
+        Check(Bindings.Unbind(view, "Text") && Bindings.CountOf(view) == 6, "Unbind");
+        m.Open = true;
+        s.Update(0f);
+        Check(view.Text == "closed", "cozulen bag artik yazmaz");
         GameObject.Destroy(root);
         s.Update(0f);
     }
 
-    // Sozluk modeli uctan uca + donusumlu yazim (long → string hedefi, property hedefi).
-    static void DictionaryModel(Scene s)
+    static void NestedModelProperty(Scene s)
     {
-        var root = new GameObject("dict-root");
-        var me = new Dictionary<string, object> { ["name"] = "oz", ["money"] = 1_000_000_000_000L, ["faceId"] = 3 };
-        var model = new Dictionary<string, object> { ["ME"] = me };
-        root.AddComponent<BindingContext>().SetModel(model);
-        var child = new GameObject("dict-child");
-        child.transform.SetParent(root.transform, false);
-        var view = child.AddComponent<View>();
-        var b = child.AddComponent<Binding>();
-        b.Add(view, "Label", "ME.name");
-        b.Add(view, "Text", "ME.money");   // long → string
-        b.Add(view, "Big", "ME.money");    // long → long
-        b.Add(view, "Count", "ME.faceId"); // int → int
-        b.Add(view, "Alpha", "ME.yok");    // eksik: yazilmaz
-        view.Alpha = 0.25f;
+        var (root, view, m) = Setup(s, "nested");
+        Bindings.Bind(view, "Big", "Me.Money");
+        Bindings.Bind(view, "Text", "Me.Name");
         s.Update(0f);
-        Check(view.Label == "oz" && view.Text == "1000000000000" && view.Big == 1_000_000_000_000L && view.Count == 3 && view.Alpha == 0.25f,
-            "sozluk modeli: zincir okuma, long kayipsiz, long→string, eksik anahtar dokunmaz");
-        Check(view.Validated == 1, "sozluk: frame sonunda tek OnValidate (" + view.Validated + ")");
+        Check(view.Big == 0 && view.Text == "", "Me null: yazilmaz, hata yok");
+        var p = new PlayerModel { Money = 1_000_000_000_000L, Name = "oz" };
+        m.Player = p;
         s.Update(0f);
-        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        Check(view.Big == 1_000_000_000_000L && view.Text == "oz", "Me.Money / Me.Name okundu");
+        p.Money = 5;
         s.Update(0f);
-        long d = GC.GetAllocatedBytesForCurrentThread() - a0;
-        Check(d == 0, "sozluk idle frame alloc 0 (" + d + " B)");
-        me["money"] = 5L;
-        me["name"] = 42; // tur degisti: int → string hedefi (donusum)
+        Check(view.Big == 5, "model ici degisim izlenir");
+        m.Player = new PlayerModel { Money = 9, Name = "oz" };
         s.Update(0f);
-        Check(view.Text == "5" && view.Big == 5 && view.Label == "42", "sozluk degeri/turu degisince yazildi");
+        Check(view.Big == 9 && view.Validated == 3, "model nesnesi degisti: yalniz degisen alan yazildi");
         GameObject.Destroy(root);
         s.Update(0f);
     }
 
     static void NearestContextWins(Scene s)
     {
-        var (root, view, b, m) = Setup(s, "near");
+        var (root, view, m) = Setup(s, "near");
         var mid = new GameObject("near-mid");
         mid.transform.SetParent(root.transform, false);
         view.transform.SetParent(mid.transform, false);
-        var m2 = new LobbyModel { Total = 42 };
-        mid.AddComponent<BindingContext>().SetModel(m2);
-        b.Invalidate();
-        b.Add(view, "Count", "Total");
+        var m2 = mid.AddComponent<LobbyModule>();
+        m2.Total = 42;
+        Bindings.Bind(view, "Count", "Total");
         m.Total = 1;
         s.Update(0f);
         Check(view.Count == 42, "en yakin context kazanir");
+        // yapi degisimi: view ust moduli altina tasinir → yeniden cozulur (Invalidate gerekmez)
+        view.transform.SetParent(root.transform, false);
+        s.Update(0f);
+        Check(view.Count == 1, "reparent: context yeniden cozuldu (structure version)");
         GameObject.Destroy(root);
-        s.Update(0f);
-    }
-
-    static void Globals(Scene s)
-    {
-        var sys = s.GetSystem<BindingSystem>();
-        var go = new GameObject("glob");
-        var view = go.AddComponent<View>();
-        var b = go.AddComponent<Binding>();
-        b.Add(view, "Count", "$Lobby.Total");
-        s.Update(0f);
-        Check(view.Count == 0 && b.ResolvedCount == 1, "global yokken bind cozulu kalir, yazmaz");
-        var g = new LobbyModel { Total = 3 };
-        sys.SetGlobal("Lobby", g);
-        s.Update(0f);
-        Check(view.Count == 3, "SetGlobal sonrasi yazildi");
-        sys.SetGlobal("Lobby", new OtherModel());
-        s.Update(0f);
-        Check(view.Count == 99, "farkli tipte global: kaynak yeniden cozuldu");
-        sys.SetGlobal("Lobby", null);
-        s.Update(0f);
-        Check(view.Count == 99, "global kaldirilinca son deger kalir");
-        GameObject.Destroy(go);
         s.Update(0f);
     }
 
     static void ModelSwap(Scene s)
     {
-        var (root, view, b, m) = Setup(s, "swap");
-        var ctx = root.GetComponent<BindingContext>();
-        b.Add(view, "Count", "Total");
+        var (root, view, m) = Setup(s, "swap");
+        Bindings.Bind(view, "Count", "Total");
         m.Total = 1;
         s.Update(0f);
-        var m2 = new LobbyModel { Total = 1 };
-        ctx.SetModel(m2);
-        view.Count = 0;
+        var other = new OtherModule(); // sahnede degil, yalniz model (SetModel kacis yolu)
+        m.SetModel(other);
         s.Update(0f);
-        Check(view.Count == 1, "model degisince ayni deger de yeniden yazilir");
-        ctx.SetModel(null);
-        m2.Total = 5;
+        Check(view.Count == 99, "SetModel: farkli tip, kaynak yeniden cozuldu");
+        m.SetModel(null);
+        m.Total = 5;
         s.Update(0f);
-        Check(view.Count == 1, "model null: son deger kalir, hata yok");
-        ctx.SetModel(m2);
-        s.Update(0f);
-        Check(view.Count == 5, "model geri gelince guncel deger");
+        Check(view.Count == 5, "model null → modulun kendisi");
         GameObject.Destroy(root);
         s.Update(0f);
     }
 
     static void Pseudo(Scene s)
     {
-        var (root, view, b, m) = Setup(s, "pseudo");
-        b.Add(view.transform, "Active", "Open");
-        b.Add(view, "Enabled", "Open");
+        var (root, view, m) = Setup(s, "pseudo");
+        Bindings.Bind(view, "Active", "Open");
+        Bindings.Bind(view, "Enabled", "Open");
         m.Open = true;
         s.Update(0f);
-        Check(view.gameObject.activeSelf && view.enabled, "Transform.Active / Enabled pseudo hedefler (true)");
+        Check(view.gameObject.activeSelf && view.enabled, "Active / Enabled pseudo hedefler (true)");
         m.Open = false;
         s.Update(0f);
-        Check(!view.gameObject.activeSelf, "Active=false: Binding'in GO'su kapandi (sweep icinde unregister)");
-        Check(!view.enabled, "Enabled=false ayni frame");
-        var sys = s.GetSystem<BindingSystem>();
-        int before = sys.ActiveCount;
+        Check(!view.gameObject.activeSelf && !view.enabled, "Active=false + Enabled=false ayni frame");
+        Check(view.Validated == 0, "pseudo hedef OnValidate tetiklemez");
         m.Open = true;
         s.Update(0f);
-        Check(!view.gameObject.activeSelf && sys.ActiveCount == before, "kapali GO'daki binding uyur (kendini acamaz)");
+        Check(view.gameObject.activeSelf && view.enabled, "kendi Active'ini baglayan kayit kapaliyken de calisir (yeniden acilir)");
+        // kapali ebeveyn altindaki kayit uyur
+        var inner = new GameObject("pseudo-inner");
+        inner.transform.SetParent(view.transform, false);
+        var iv = inner.AddComponent<View>();
+        Bindings.Bind(iv, "Count", "Total");
+        m.Total = 3;
+        s.Update(0f);
+        Check(iv.Count == 3, "acik alt agac: yazildi");
+        m.Open = false;
+        m.Total = 4;
+        s.Update(0f);
+        Check(iv.Count == 3, "kapali alt agac: uyur");
+        m.Open = true;
+        s.Update(0f);
+        Check(iv.Count == 4, "acilinca yazildi");
         GameObject.Destroy(root);
         s.Update(0f);
     }
@@ -304,38 +297,45 @@ public static class BindingTests
     {
         var sys = s.GetSystem<BindingSystem>();
         int baseCount = sys.ActiveCount;
-        var (root, view, b, m) = Setup(s, "life");
-        b.Add(view, "Count", "Total");
+        var (root, view, m) = Setup(s, "life");
+        Bindings.Bind(view, "Count", "Total");
         s.Update(0f);
-        Check(sys.ActiveCount == baseCount + 1, "enable: sisteme kayit");
-        b.enabled = false;
-        Check(sys.ActiveCount == baseCount, "disable: kayittan dusme");
-        b.enabled = true;
+        Check(sys.ActiveCount == baseCount + 1, "Bind: sisteme kayit");
+        GameObject.Destroy(view);
+        s.Update(0f);
+        Check(sys.ActiveCount == baseCount, "component destroy: kayit dustu");
+        var v2 = view.gameObject.AddComponent<View>();
+        Bindings.Bind(v2, "Count", "Total");
         m.Total = 9;
         s.Update(0f);
-        Check(view.Count == 9 && sys.ActiveCount == baseCount + 1, "yeniden enable: calisir");
+        Check(v2.Count == 9, "yeni component bagi calisir");
         GameObject.Destroy(root);
         s.Update(0f);
-        Check(sys.ActiveCount == baseCount, "destroy: kayit kalmadi");
-        // context'i yok olan binding: hata yok, Invalidate ile yeni context'e baglanir
-        var (root2, view2, b2, _) = Setup(s, "life2");
-        b2.Add(view2, "Count", "Total");
+        Check(sys.ActiveCount == baseCount, "GO destroy: kayit kalmadi");
+        // context'i yok olan bag: hata yok, yeni context gelince baglanir
+        var (root2, view2, _) = Setup(s, "life2");
+        Bindings.Bind(view2, "Count", "Total");
         s.Update(0f);
-        GameObject.Destroy(root2.GetComponent<BindingContext>());
+        GameObject.Destroy(root2.GetComponent<LobbyModule>());
         s.Update(0f);
         s.Update(0f);
-        Check(b2.ResolvedCount == 0, "context yok edilince bind duser");
         var g = new GameObject("life2-newroot");
-        g.AddComponent<BindingContext>().SetModel(new LobbyModel { Total = 12 });
+        g.AddComponent<LobbyModule>().Total = 12;
         root2.transform.SetParent(g.transform, false);
-        b2.Invalidate();
         s.Update(0f);
-        Check(view2.Count == 12, "Invalidate: yeni context'e baglandi");
+        Check(view2.Count == 12, "yeni context'e baglandi");
+        // Instantiate: baglar kopyalanir
+        var clone = GameObject.Instantiate(root2, g.transform);
+        var cv = clone.GetComponentInChildren<View>();
+        Check(cv != null && Bindings.SpecOf(cv, "Count") == "Total", "Instantiate bag kopyasi");
+        s.Update(0f);
+        Check(cv.Count == 12, "kopya bagi calisir");
         GameObject.Destroy(g);
         s.Update(0f);
+        Check(sys.ActiveCount == baseCount, "temizlik");
     }
 
-    static void EditModeSample(TypeCatalog catalog)
+    static void EditModeFields(TypeCatalog catalog)
     {
         var prev = Scene.Active;
         var es = Scene.Create("binding-edit");
@@ -343,39 +343,117 @@ public static class BindingTests
         es.EditMode = true;
         Scene.SetActive(es);
         var go = new GameObject("edit");
-        var ctx = go.AddComponent<BindingContext>();
-        ctx.ModelType = typeof(LobbyModel).FullName;
+        var m = go.AddComponent<LobbyModule>();
         var view = go.AddComponent<View>();
-        var b = go.AddComponent<Binding>();
-        b.Add(view, "Text", "Title");
-        b.Add(view, "Alpha", "Half");
+        Bindings.Bind(view, "Text", "Title");
+        Bindings.Bind(view, "Alpha", "Half");
+        view.Alpha = 0.25f;
         es.Update(0f, simulate: false);
-        Check(view.Text == "sample" && view.Alpha == 0.5f, "edit modu: ModelType'tan ornek instance ile onizleme");
-        ctx.ModelType = "YokBoyleTip";
-        es.Update(0f, simulate: false);
-        Check(view.Text == "sample", "bilinmeyen tip: hata yok, son deger kalir");
+        Check(view.Text == "sample", "edit modu: modul alanlari onizlenir");
+        Check(view.Alpha == 0.25f, "edit modu: property kaynagi okunmaz (oyun kodu)");
         Scene.SetActive(prev);
         Scene.Unload(es);
+    }
+
+    static void EnumAndFormat(Scene s)
+    {
+        var (root, view, m) = Setup(s, "enum");
+        Bindings.Bind(view, "Label", "State");
+        Bindings.Bind(view, "Count", "State");
+        Bindings.Bind(view, "Text", "Money|number:short");
+        m.State = LobbyState.Ready;
+        m.Money = 12_500;
+        s.Update(0f);
+        Check(view.Label == "Ready" && view.Count == 1, "enum → string hedefte ad, int hedefte deger");
+        Check(view.Text == "12.5K", "format number:short (" + view.Text + ")");
+        m.Money = 12_600;
+        s.Update(0f);
+        Check(view.Text == "12.6K", "format degisimde yeniden uygulanir");
+        GameObject.Destroy(root);
+        s.Update(0f);
+    }
+
+    static void ClipLabel(Scene s)
+    {
+        var root = new GameObject("clip-root");
+        var m = root.AddComponent<LobbyModule>();
+        var go = new GameObject("clip");
+        go.SetActive(false); // Awake (Rebuild) label'lar eklendikten sonra kossun
+        go.transform.SetParent(root.transform, false);
+        var mc = go.AddComponent<MovieClip>();
+        mc.FrameCount = 30;
+        mc.Fps = 30;
+        mc.Loop = true;
+        mc.PlayOnStart = false;
+        mc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 0, Name = "Idle" });
+        mc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 10, Name = "Ready" });
+        mc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 20, Name = "Shake" });
+        go.SetActive(true);
+        Bindings.Bind(mc, "Label", "State");
+        s.Update(0f);
+        Check(mc.Label == "Idle" && mc.IsPlaying && mc.CurrentFrame == 0, "ilk Sync: Idle segmenti basladi");
+        for (int i = 0; i < 12; i++) s.Update(1f / 30f);
+        Check(!mc.IsPlaying && mc.CurrentFrame == 9, "segment sonunda son frame'de durdu (" + mc.CurrentFrame + ")");
+        m.State = LobbyState.Ready;
+        s.Update(0f);
+        Check(mc.IsPlaying && mc.CurrentFrame == 10 && mc.Label == "Ready", "durum degisti: Ready segmenti basladi");
+        for (int i = 0; i < 12; i++) s.Update(1f / 30f);
+        Check(!mc.IsPlaying && mc.CurrentFrame == 19, "Ready segmenti 19'da durdu (" + mc.CurrentFrame + ")");
+        m.Fire("Shake");
+        Check(mc.IsPlaying && mc.CurrentFrame == 20, "Fire: tetik segmenti basladi");
+        for (int i = 0; i < 12; i++) s.Update(1f / 30f);
+        Check(!mc.IsPlaying && mc.CurrentFrame == 19 && mc.Label == "Ready", "tetik bitti: durum segmentinin son frame'ine dondu (" + mc.CurrentFrame + ")");
+        m.Fire("Yok");
+        Check(!mc.IsPlaying, "bilinmeyen tetik no-op");
+        // cocuk modulun alt agacina girmez
+        var sub = new GameObject("sub");
+        sub.transform.SetParent(root.transform, false);
+        sub.AddComponent<OtherModule>();
+        var subClipGo = new GameObject("subclip");
+        subClipGo.SetActive(false);
+        subClipGo.transform.SetParent(sub.transform, false);
+        var sc = subClipGo.AddComponent<MovieClip>();
+        sc.PlayOnStart = false;
+        sc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 0, Name = "Shake" });
+        subClipGo.SetActive(true);
+        s.Update(0f);
+        sc.Stop();
+        m.Fire("Shake");
+        Check(!sc.IsPlaying, "Fire cocuk modulun alt agacina girmez");
+        GameObject.Destroy(root);
+        s.Update(0f);
+    }
+
+    static void TwoWay(Scene s)
+    {
+        var (root, view, m) = Setup(s, "twoway");
+        Bindings.Bind(view, "On", "Open");
+        m.Open = true;
+        s.Update(0f);
+        Check(view.On, "kaynak → hedef");
+        view.On = false; // kullanici degistirdi
+        s.Update(0f);
+        Check(!m.Open, "hedef → kaynak (geri yazim)");
+        m.Open = true;
+        view.On = false; // ayni frame ikisi de degisti: kaynak kazanir
+        s.Update(0f);
+        Check(m.Open && view.On, "cakismada kaynak kazanir");
+        GameObject.Destroy(root);
+        s.Update(0f);
     }
 
     static void ListViews(Scene s)
     {
         var sys = s.GetSystem<BindingSystem>();
-        Check(sys.Resolve(typeof(RoomModel), "Players")?.IsList == true, "List<T> alani liste kaynagi");
-        Check(sys.Resolve(typeof(RoomModel), "Ready")?.IsList == true, "[Bindable] liste property kaynagi");
-        Check(sys.Resolve(typeof(PlayerModel), "Name")?.Type == BindType.String, "eleman modeli tablosu");
-
         var root = new GameObject("list-root");
-        var room = new RoomModel();
-        root.AddComponent<BindingContext>().SetModel(room);
-        // sablon: pasif GO, icinde View + Binding (eleman context'i otomatik eklenir)
+        var room = root.AddComponent<LobbyModule>();
+        // sablon: pasif GO, icinde View + baglar (eleman context'i otomatik eklenir)
         var tpl = new GameObject("tpl");
         tpl.transform.SetParent(root.transform, false);
         tpl.SetActive(false);
         var tv = tpl.AddComponent<View>();
-        var tb = tpl.AddComponent<Binding>();
-        tb.Add(tv, "Text", "Name");
-        tb.Add(tv, "Count", "Score");
+        Bindings.Bind(tv, "Text", "Name");
+        Bindings.Bind(tv, "Count", "Score");
         var holder = new GameObject("list-holder");
         holder.transform.SetParent(root.transform, false);
         var lb = holder.AddComponent<ListBinding>();
@@ -385,8 +463,8 @@ public static class BindingTests
         s.Update(0f);
         Check(lb.ViewCount == 0 && holder.transform.childCount == 0, "bos liste: gorunum yok");
 
-        room.Players.Add(new PlayerModel { Name = "a", Score = 1 });
-        room.Players.Add(new PlayerModel { Name = "b", Score = 2 });
+        room.Players.Add(new PlayerModel { Id = 1, Name = "a", Score = 1 });
+        room.Players.Add(new PlayerModel { Id = 2, Name = "b", Score = 2 });
         s.Update(0f);
         Check(lb.ViewCount == 2 && holder.transform.childCount == 2, "2 eleman → 2 gorunum (" + lb.ViewCount + ")");
         var v0 = lb.ViewAt(0)?.GetComponent<View>();
@@ -399,12 +477,17 @@ public static class BindingTests
         s.Update(0f);
         Check(v1.Count == 20, "eleman alani degisimi yayildi");
 
+        // ayni anahtar, yeni nesne (network snapshot): satir korunur, deger guncellenir
+        room.Players[1] = new PlayerModel { Id = 2, Name = "b", Score = 21 };
+        s.Update(0f);
+        Check(v1.Count == 21 && ReferenceEquals(lb.ViewAt(1).GetComponent<View>(), v1), "IListKey: ayni anahtar → ayni satir, yeni deger");
+
         room.Players.Reverse();
         s.Update(0f);
         Check(ReferenceEquals(lb.ViewAt(0).GetComponent<View>(), v0) && v0.Text == "b" && v1.Text == "a",
             "indeks sabit, eleman swap → ayni gorunum yeniden baglandi");
 
-        room.Players.Add(new PlayerModel { Name = "c", Score = 3 });
+        room.Players.Add(new PlayerModel { Id = 3, Name = "c", Score = 3 });
         s.Update(0f);
         Check(lb.ViewCount == 3 && lb.ViewAt(2).GetComponent<View>().Text == "c", "buyume");
 
@@ -427,7 +510,6 @@ public static class BindingTests
         s.Update(0f);
         Check(lb2.ViewCount == 1 && lb2.ViewAt(0).GetComponent<View>().Text == "a", "computed liste (filtre)");
 
-        // idle frame alloc: liste okuma + kiyas sifir alloc (computed liste haric: FindAll her turda yeni liste)
         GameObject.Destroy(holder2);
         s.Update(0f);
         s.Update(0f);
@@ -449,18 +531,17 @@ public static class BindingTests
     {
         const int N = 1000;
         var root = new GameObject("bench-root");
-        var m = new LobbyModel { Total = 1, Title = "t" };
-        root.AddComponent<BindingContext>().SetModel(m);
+        var m = root.AddComponent<LobbyModule>();
+        m.Total = 1; m.Title = "t";
         var views = new View[N];
         for (int i = 0; i < N; i++)
         {
             var go = new GameObject("b" + i);
             go.transform.SetParent(root.transform, false);
             views[i] = go.AddComponent<View>();
-            var b = go.AddComponent<Binding>();
-            b.Add(views[i], "Count", "Total");
-            b.Add(views[i], "Text", "Title");
-            b.Add(views[i], "Alpha", "Half");
+            Bindings.Bind(views[i], "Count", "Total");
+            Bindings.Bind(views[i], "Text", "Title");
+            Bindings.Bind(views[i], "Alpha", "Half");
         }
         s.Update(0f);
         s.Update(0f);
@@ -478,7 +559,7 @@ public static class BindingTests
         Check(idleAlloc == 0, "sweep alloc 0 (degismeyen frame, " + idleAlloc + " B)");
         Check(busyAlloc == 0, "sweep alloc 0 (degisen frame, " + busyAlloc + " B)");
         Check(views[N - 1].Count == 19, "bench degerleri dogru");
-        Console.WriteLine($"[binding] bench: {N * 3} bind, idle {idle:F3} ms/frame, 1 alan degisimi {busy:F3} ms/frame");
+        Console.WriteLine($"[binding] bench {N * 3} bind: idle {idle:F3} ms, degisen {busy:F3} ms / frame");
         GameObject.Destroy(root);
         s.Update(0f);
     }

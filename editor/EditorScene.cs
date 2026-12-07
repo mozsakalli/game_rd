@@ -1571,6 +1571,79 @@ public sealed class EditorScene
         return n;
     }
 
+    // --- Veri baglari ("<hedef>@bind" prop'u; docs/engine-notes.md MODUL-BINDING) ---
+
+    // null = bag yok; aksi halde "yol[|bicim]".
+    public static string BindSpecOf(SceneDoc.CompDoc cd, string target)
+    {
+        string prop = target + Bindings.PropSuffix;
+        foreach (var kv in cd.Props)
+            if (kv.Key == prop)
+                return kv.Value?.Scalar;
+        return null;
+    }
+
+    // Doc'taki tum baglar: (hedef, spec).
+    public static void BindSpecsOf(SceneDoc.CompDoc cd, List<(string Target, string Spec)> into)
+    {
+        foreach (var kv in cd.Props)
+            if (Bindings.BindPropField(kv.Key) is { } t && !string.IsNullOrEmpty(kv.Value?.Scalar))
+                into.Add((t, kv.Value.Scalar));
+    }
+
+    // Kayitli mutasyon (undo'lu): bag kur/degistir/kaldir (spec null ya da bos = kaldir).
+    public void SetBindSpec(SceneDoc.GoDoc g, SceneDoc.CompDoc cd, string target, string spec)
+    {
+        if (string.IsNullOrEmpty(spec)) spec = null;
+        string old = BindSpecOf(cd, target);
+        if (old == spec)
+            return;
+        History.Push(new BindSpecOp { GoId = g.Id, CompIndex = g.Components.IndexOf(cd), Target = target, OldSpec = old, NewSpec = spec });
+        ApplyBindSpecOp(g.Id, g.Components.IndexOf(cd), target, spec);
+    }
+
+    internal void ApplyBindSpecOp(int goId, int compIndex, string target, string spec)
+    {
+        var g = FindGo(goId);
+        if (g == null || compIndex < 0 || compIndex >= g.Components.Count)
+            return;
+        var cd = g.Components[compIndex];
+        string prop = target + Bindings.PropSuffix;
+        for (int i = cd.Props.Count - 1; i >= 0; i--)
+            if (cd.Props[i].Key == prop)
+                cd.Props.RemoveAt(i);
+        if (spec != null)
+            cd.Props.Add(new(prop, DocNode.Scal(spec)));
+        var c = FindLiveComponent(g, cd);
+        if (c == null)
+            return;
+        if (spec != null)
+            Bindings.Bind(c, target, spec);
+        else
+        {
+            Bindings.Unbind(c, target);
+            // Sema alaniysa authored deger canliya geri yazilir (bag edit modunda alani ezmis olabilir).
+            var entry = _catalog?.Find(cd.Type);
+            var f = entry != null ? SerializedType.Find(entry.Schema, target) : null;
+            if (f != null)
+                ApplyField(g, cd, f, FindProp(cd, f) ?? InspectorPanel.CreateDefaultFieldNode(f));
+        }
+    }
+
+    // GO'nun (kendisi dahil) ustundeki en yakin BindingContext turevi component'in katalog tipi; yoksa null.
+    public Type BindContextTypeOf(SceneDoc.GoDoc g)
+    {
+        int guard = 0;
+        for (var cur = g; cur != null && guard++ < 256; cur = cur.Parent != 0 ? FindGo(cur.Parent) : null)
+            foreach (var cd in cur.Components)
+            {
+                var t = _catalog?.Find(cd.Type)?.Type;
+                if (t != null && typeof(BindingContext).IsAssignableFrom(t))
+                    return t;
+            }
+        return null;
+    }
+
     // --- Undo/redo uygulayicilari (docId adresli — reload'a dayanikli) ---
 
     internal void ApplyPropOp(int goId, int compIndex, string prop, DocNode value)

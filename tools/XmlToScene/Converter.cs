@@ -691,17 +691,11 @@ sealed class Converter
         return o;
     }
 
+    // Eski <Bind> → "<alan>@bind" sidecar prop'u (LayoutBox comp 0); modul kok GO'da BindingContext turevi olmali.
     void EmitBinds(List<(string field, string source)> binds, string go, JsonArray ops)
     {
-        if (binds.Count == 0) return;
-        string bAlias = "bind" + (_aliasN++);
-        ops.Add(Op("comp.add", new JsonObject { ["go"] = go, ["type"] = "Binding" }, bAlias));
-        for (int i = 0; i < binds.Count; i++)
-        {
-            ops.Add(Op("prop.set", new JsonObject { ["go"] = go, ["comp"] = "$" + bAlias, ["prop"] = $"Binds[{i}].Source", ["value"] = binds[i].source }));
-            ops.Add(Op("prop.set", new JsonObject { ["go"] = go, ["comp"] = "$" + bAlias, ["prop"] = $"Binds[{i}].Target", ["value"] = go + ":LayoutBox:0" }));
-            ops.Add(Op("prop.set", new JsonObject { ["go"] = go, ["comp"] = "$" + bAlias, ["prop"] = $"Binds[{i}].Path", ["value"] = binds[i].field }));
-        }
+        foreach (var (field, source) in binds)
+            ops.Add(Op("prop.set", new JsonObject { ["go"] = go, ["comp"] = 0, ["prop"] = field + "@bind", ["value"] = source }));
     }
 
     // <Animation> → MovieClip (biri per Animation; sira = component ordinal'i; firstOrdinal = zaten var olanlar).

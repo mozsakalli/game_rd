@@ -2,19 +2,13 @@ using DigitoyEngine;
 
 namespace Digitoy;
 
-// BINDING ORNEGI (pull): bu component kendi GO'sunun BindingContext MODELI'dir. Alt agactaki Binding'ler
-// Source="Status" / "IsConnected" / "IsBusy" ile buradaki property'leri okur; her frame BindingSystem
-// degeri ceker, degistiyse hedefe yazar. Setter/event/Update YOK — Server degisir, gorunum kendiliginden guncellenir.
-public class ConnectionModule : Component
+// MODUL ORNEGI: BindingContext'ten turer; public property'leri alt agactaki "<alan>@bind: yol" baglari okur.
+// Sahnede: TextSprite "Text@bind: Status", Online ikonu "Active@bind: IsConnected", spinner "Active@bind: IsBusy".
+// Setter/event/Update YOK — Server degisir, gorunum sonraki Sync'te kendiliginden guncellenir.
+public class ConnectionModule : BindingContext
 {
-    [Bindable] public string Status => Server.Current.ToString();   // -> TextSprite.Text
-    [Bindable] public bool IsConnected => Server.IsConnected;        // -> "Online" ikonunun Transform.Active'i
-    [Bindable] public bool IsBusy => !Server.IsConnected;            // -> spinner Active (donusturucu yok, ters property yaz)
-    [Bindable] public string Error => Server.LastError;
-
-    protected override void Awake()
-    {
-        var ctx = GetComponent<BindingContext>() ?? gameObject.AddComponent<BindingContext>();
-        ctx.SetModel(this);
-    }
+    public string Status => Server.Current.ToString();
+    public bool IsConnected => Server.IsConnected;
+    public bool IsBusy => !Server.IsConnected;   // donusturucu yok: ters property yaz
+    public string Error => Server.LastError;
 }

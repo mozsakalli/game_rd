@@ -234,6 +234,37 @@ public static class Reflect
 #endif
     }
 
+    // Binding iki yonlu kaynak yazicisi (ModelGetter'in tersi). AOT: alan zinciri offset intrinsic'i; property
+    // boxed. Zincir sonu struct + property yaprak: kopyaya yazar (desteklenmez; iki yonlu bag duz alan/property ister).
+    public static Action<object, T> ModelSetter<T>(FieldInfo[] chain, PropertyInfo leaf)
+    {
+#if DE_AOT
+        if (leaf == null)
+        {
+            var path = AotPath.Build(chain);
+            return (o, v) => path.Ref<T>(o) = v;
+        }
+        if (chain.Length == 0)
+            return (o, v) => leaf.SetValue(o, v);
+        return (o, v) =>
+        {
+            for (int i = 0; i < chain.Length && o != null; i++) o = chain[i].GetValue(o);
+            if (o != null) leaf.SetValue(o, v);
+        };
+#else
+        var root = Expression.Parameter(typeof(object), "o");
+        var val = Expression.Parameter(typeof(T), "v");
+        var ownerType = chain.Length > 0 ? chain[0].DeclaringType : leaf.DeclaringType;
+        Expression m = Expression.Convert(root, ownerType);
+        for (int i = 0; i < chain.Length; i++)
+            m = Expression.Field(m, chain[i]);
+        if (leaf != null)
+            m = Expression.Property(m, leaf);
+        Expression value = m.Type == typeof(T) ? val : Expression.Convert(val, m.Type);
+        return Expression.Lambda<Action<object, T>>(Expression.Assign(m, value), root, val).Compile();
+#endif
+    }
+
     public static PropertyInfo[] InstanceProperties(Type t) => t.GetProperties(AllInstance);
     public static MethodInfo[] InstanceMethods(Type t) => t.GetMethods(AllInstance);
     public static bool HasGetSet(PropertyInfo pi) => pi.GetMethod != null && pi.SetMethod != null;

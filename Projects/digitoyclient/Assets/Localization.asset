@@ -40,4 +40,8 @@ fields:
       Values:
         - By tapping the sign-in buttons you accept the <font=bold><link=privacy><u>Privacy Policy</u></link></font> and <font=bold><link=terms><u>Terms of Use</u></link></font>.
         - Giriş tuşlarına tıklayarak <font=bold><link=privacy><u>Gizlilik Sözleşmesi</u></link></font> ve <font=bold><link=terms><u>Kullanım Koşulları</u></link></font> kabul etmiş olursunuz.
+    - Key: lobby.x
+      Values:
+        - ''
+        - X
   Enums:

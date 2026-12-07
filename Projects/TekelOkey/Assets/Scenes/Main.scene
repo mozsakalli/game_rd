@@ -272,11 +272,7 @@ objects:
         width: 540
         SortingOrder: 4
         BlocksRaycast: false
-      - type: Binding
-        Binds:
-          - Source: name
-            Target: '19:LayoutBox:0'
-            Path: text
+        text@bind: Nick
   - id: 20
     parent: 5
     name: UISprite
@@ -1014,11 +1010,7 @@ objects:
         textShadowBlur: 1
         margin: 0 8 0 -8
         SortingOrder: 4
-      - type: Binding
-        Binds:
-          - Source: UnreadMessageCount
-            Target: '61:LayoutBox:0'
-            Path: text
+        text@bind: UnreadMessageCount
   - id: 62
     parent: 51
     name: FriendCountModule
@@ -1535,11 +1527,7 @@ objects:
         textShadowBlur: 1
         margin: 0 8 0 -8
         SortingOrder: 4
-      - type: Binding
-        Binds:
-          - Source: UnreadContactMessageCount
-            Target: '85:LayoutBox:0'
-            Path: text
+        text@bind: UnreadContactMessageCount
   - id: 86
     parent: 75
     name: UISprite

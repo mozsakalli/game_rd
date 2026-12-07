@@ -331,6 +331,8 @@ public unsafe class Transform : Component
         }
 
         _parent = p;
+        if (_gameObject?._scene != null)
+            _gameObject._scene._structureVersion++; // binding context cozumu / modul aramasi onbellegi
 
         if (p != null)
         {

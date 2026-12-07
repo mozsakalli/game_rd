@@ -2,7 +2,7 @@ using Digibo.Model;
 using Digibo.Module;
 using DigitoyEngine;
 
-// DEV DOGRULAMA: MEModule + Binding uctan uca (kod sahnesi). Start'ta agac kurulur, frame 2/4'te stdout'a PASS/FAIL.
+// DEV DOGRULAMA: MEModule + @bind uctan uca (kod sahnesi). Start'ta agac kurulur, frame 2/4'te stdout'a PASS/FAIL.
 // Uretim sahnesinde yeri yok; RPC ile bos sahneye eklenip sim.run ile kosulur.
 [AddComponentMenu("Dev/ME Module Smoke")]
 public sealed class MEModuleSmoke : Component
@@ -23,10 +23,9 @@ public sealed class MEModuleSmoke : Component
         _name = Label(me.transform, "Name");
         _money = Label(me.transform, "Money");
         _face = Label(me.transform, "Face");
-        var b = me.AddComponent<Binding>();
-        b.Add(_name, "Text", "name");
-        b.Add(_money, "Text", "money");
-        b.Add(_face, "Text", "faceId");
+        Bindings.Bind(_name, "Text", "Nick");
+        Bindings.Bind(_money, "Text", "Money");
+        Bindings.Bind(_face, "Text", "FaceId");
     }
 
     static LayoutBox Label(Transform parent, string n)
@@ -48,8 +47,8 @@ public sealed class MEModuleSmoke : Component
         }
         else if (_frame == 4)
         {
-            bool ok = _money.Text == "5" && _face.Text == "7";
-            System.Console.WriteLine($"[me-smoke] {(ok ? "PASS" : "FAIL")} degisim: money='{_money.Text}' (5) face='{_face.Text}' (silinen anahtar: son deger kalir, 7)");
+            bool ok = _money.Text == "5" && _face.Text == "0";
+            System.Console.WriteLine($"[me-smoke] {(ok ? "PASS" : "FAIL")} degisim: money='{_money.Text}' (5) face='{_face.Text}' (anahtar silindi → 0)");
         }
     }
 }
