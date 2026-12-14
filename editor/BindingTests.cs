@@ -484,16 +484,18 @@ public static class BindingTests
 
         room.Players.Reverse();
         s.Update(0f);
-        Check(ReferenceEquals(lb.ViewAt(0).GetComponent<View>(), v0) && v0.Text == "b" && v1.Text == "a",
-            "indeks sabit, eleman swap → ayni gorunum yeniden baglandi");
+        Check(ReferenceEquals(lb.ViewAt(0).GetComponent<View>(), v1) && v0.Text == "a" && v1.Text == "b"
+              && holder.transform.GetChild(0).gameObject == lb.ViewAt(0) && holder.transform.GetChild(1).gameObject == lb.ViewAt(1),
+            "kimlik sabit, eleman swap → gorunumler TASINDI (sibling sirasi liste sirasi)");
 
         room.Players.Add(new PlayerModel { Id = 3, Name = "c", Score = 3 });
         s.Update(0f);
         Check(lb.ViewCount == 3 && lb.ViewAt(2).GetComponent<View>().Text == "c", "buyume");
 
-        room.Players.RemoveAt(0);
+        room.Players.RemoveAt(0); // "b" cikti (Exit etiketi yok → aninda)
         s.Update(0f);
-        Check(lb.ViewCount == 2 && holder.transform.childCount == 2 && v0.Text == "a", "kuculme: fazla gorunum yok edildi");
+        Check(lb.ViewCount == 2 && holder.transform.childCount == 2 && v1.gameObject.IsDestroyed && !v0.gameObject.IsDestroyed && v0.Text == "a",
+            "ortadan silme: CIKAN elemanin gorunumu yok edildi, digerleri kaldi");
 
         GameObject.Destroy(lb.ViewAt(1));
         s.Update(0f);
@@ -521,6 +523,72 @@ public static class BindingTests
         room.Players.Clear();
         s.Update(0f);
         Check(lb.ViewCount == 0 && holder.transform.childCount == 0, "temizle: tum gorunumler gitti");
+
+        // EXIT TETIGI: Enter(0-9) / Exit(10-19) etiketli klipli sablon
+        var tplX = new GameObject("tplx");
+        tplX.transform.SetParent(root.transform, false);
+        tplX.SetActive(false);
+        var tvx = tplX.AddComponent<View>();
+        Bindings.Bind(tvx, "Text", "Name");
+        var tmc = tplX.AddComponent<MovieClip>();
+        tmc.FrameCount = 20; tmc.Fps = 30; tmc.Loop = false; tmc.PlayOnStart = false;
+        tmc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 0, Name = "Enter" });
+        tmc.Labels.Add(new DigitoyEngine.ClipLabel { Frame = 10, Name = "Exit" });
+        var holderX = new GameObject("exit-holder");
+        holderX.transform.SetParent(root.transform, false);
+        var lbx = holderX.AddComponent<ListBinding>();
+        lbx.Source = "Players";
+        lbx.Template = tplX;
+        room.Players.Add(new PlayerModel { Id = 1, Name = "a" });
+        room.Players.Add(new PlayerModel { Id = 2, Name = "b" });
+        room.Players.Add(new PlayerModel { Id = 3, Name = "c" });
+        s.Update(0f);
+        var xa = lbx.ViewAt(0); var xb = lbx.ViewAt(1); var xc = lbx.ViewAt(2);
+        var xbClip = xb.GetComponent<MovieClip>();
+        Check(lbx.ViewCount == 3 && xbClip != null && xbClip.IsPlaying && xbClip.CurrentFrame == 0, "Enter: dogan satirda Enter segmenti oynadi");
+        for (int i = 0; i < 12; i++) s.Update(1f / 30f);
+        Check(!xbClip.IsPlaying && xbClip.CurrentFrame == 9, "Enter segmenti bitti (" + xbClip.CurrentFrame + ")");
+
+        room.Players.RemoveAt(1); // "b" cikti
+        s.Update(0f);
+        Check(lbx.ViewCount == 2 && lbx.ExitingCount == 1 && !xb.IsDestroyed && xbClip.IsPlaying && xbClip.CurrentFrame == 10,
+            "Exit: satir yerinde, Exit segmenti basladi");
+        Check(holderX.transform.childCount == 3 && holderX.transform.GetChild(1).gameObject == xb,
+            "Exit sirasinda layout kaymadi (satir ayni sibling konumunda)");
+        Check(lbx.ViewAt(0) == xa && lbx.ViewAt(1) == xc, "ViewAt yalniz canli satirlar");
+        for (int i = 0; i < 4; i++) s.Update(1f / 30f);
+        Check(!xb.IsDestroyed && lbx.ExitingCount == 1, "Exit surerken satir duruyor");
+
+        // Exit sirasinda geri geldi: ayni gorunum + Enter
+        room.Players.Insert(1, new PlayerModel { Id = 2, Name = "b2" });
+        s.Update(0f);
+        Check(lbx.ViewCount == 3 && lbx.ExitingCount == 0 && lbx.ViewAt(1) == xb && xbClip.IsPlaying && xbClip.CurrentFrame == 0
+              && xb.GetComponent<View>().Text == "b2",
+            "Exit iptal: ayni satir geri alindi, Enter yeniden, model tazelendi");
+
+        room.Players.RemoveAt(1);
+        s.Update(0f);
+        for (int i = 0; i < 12; i++) s.Update(1f / 30f);
+        Check(xb.IsDestroyed && lbx.ExitingCount == 0 && holderX.transform.childCount == 2, "Exit bitti: satir yok edildi, layout kaydi");
+
+        // sira: yeni eleman basa eklendi → yeni gorunum basa tasindi
+        room.Players.Insert(0, new PlayerModel { Id = 9, Name = "z" });
+        s.Update(0f);
+        Check(holderX.transform.GetChild(0).gameObject == lbx.ViewAt(0) && lbx.ViewAt(0).GetComponent<View>().Text == "z"
+              && holderX.transform.GetChild(1).gameObject == xa, "basa ekleme: sibling sirasi liste sirasi");
+
+        s.Update(0f);
+        a0 = GC.GetAllocatedBytesForCurrentThread();
+        s.Update(0f);
+        d = GC.GetAllocatedBytesForCurrentThread() - a0;
+        Check(d == 0, "exit'li liste idle frame alloc 0 (" + d + " B)");
+
+        room.Players.Clear();
+        s.Update(0f);
+        Check(lbx.ViewCount == 0 && lbx.ExitingCount == 3, "temizle: hepsi Exit oynuyor");
+        GameObject.Destroy(holderX);
+        s.Update(0f);
+        Check(xa.IsDestroyed, "ListBinding yok edilince Exit beklenmez");
 
         GameObject.Destroy(root);
         s.Update(0f);

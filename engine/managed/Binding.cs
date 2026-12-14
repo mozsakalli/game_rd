@@ -380,24 +380,50 @@ public static class Bindings
     }
 
     // Tetik: root alt agacindaki MovieClip'lerde "trigger" adli label segmenti. Cocuk BindingContext'li GO'larda durur.
-    public static void Fire(Transform root, string trigger)
+    // Donus: etiketi tanıyip segmenti baslatan klip sayisi (0 = kimse tepki vermedi).
+    public static int Fire(Transform root, string trigger)
     {
         if (root == null || string.IsNullOrEmpty(trigger))
-            return;
+            return 0;
         var go = root._gameObject;
         if (go == null || go.IsDestroyed)
-            return;
+            return 0;
+        int hit = 0;
         int n = go.ComponentCount;
         for (int i = 0; i < n; i++)
-            if (go.ComponentAt(i) is MovieClip mc && !mc._destroyed)
-                mc.Trigger(trigger);
+            if (go.ComponentAt(i) is MovieClip mc && !mc._destroyed && mc.Trigger(trigger))
+                hit++;
         for (var t = root.FirstChild; t != null; t = t.NextSibling)
         {
             var cg = t._gameObject;
             if (cg == null || cg.IsDestroyed || cg.GetComponent<BindingContext>() != null)
                 continue;
-            Fire(t, trigger);
+            hit += Fire(t, trigger);
         }
+        return hit;
+    }
+
+    // Fire ile ayni yuruyus: alt agacta "trigger" segmenti hala oynayan klip var mi (ListBinding Exit bekler).
+    public static bool IsTriggerActive(Transform root, string trigger)
+    {
+        if (root == null || string.IsNullOrEmpty(trigger))
+            return false;
+        var go = root._gameObject;
+        if (go == null || go.IsDestroyed)
+            return false;
+        int n = go.ComponentCount;
+        for (int i = 0; i < n; i++)
+            if (go.ComponentAt(i) is MovieClip mc && !mc._destroyed && mc.IsTriggerActive(trigger))
+                return true;
+        for (var t = root.FirstChild; t != null; t = t.NextSibling)
+        {
+            var cg = t._gameObject;
+            if (cg == null || cg.IsDestroyed || cg.GetComponent<BindingContext>() != null)
+                continue;
+            if (IsTriggerActive(t, trigger))
+                return true;
+        }
+        return false;
     }
 }
 

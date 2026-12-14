@@ -44,4 +44,12 @@ fields:
       Values:
         - ''
         - X
+    - Key: login.co
+      Values:
+        - ''
+        - Connecting
+    - Key: login.error
+      Values:
+        - ''
+        - error
   Enums:

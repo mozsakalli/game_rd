@@ -1,0 +1,19 @@
+:root {
+  --bg-center: #78009c;
+  --bg-edge: #1c0129;
+  --bg-panel: #2b074d;
+  --border-soft: #6b2ca8;
+  --fb-top: #08a6ff;
+  --fb-bot: #0552ff;
+  --fb-border: #33c4ff;
+  --apple-top: #f7f7f9;
+  --apple-bot: #c9c7cb;
+  --apple-border: #e9e9ec;
+  --apple-text: #141416;
+  --guest-top: #6c0bb0;
+  --guest-bot: #470182;
+  --guest-border: #8d30d9;
+  --gold: #f5c542;
+  --text-main: #ffffff;
+  --text-muted: #d8c7eb;
+}

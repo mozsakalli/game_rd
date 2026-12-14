@@ -1,0 +1,1088 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Digiplay;
+using Digiplay.Build;
+
+namespace Digiplay.Studio;
+
+static class SelfTests
+{
+    static int _passed, _failed;
+
+    static void Check(string name, bool cond, string detail = null)
+    {
+        if (cond)
+        {
+            _passed++;
+            Console.WriteLine($"  PASS  {name}");
+        }
+        else
+        {
+            _failed++;
+            Console.Error.WriteLine($"  FAIL  {name}" + (detail != null ? $" — {detail}" : ""));
+        }
+    }
+
+    public static bool RunAll()
+    {
+        _passed = 0;
+        _failed = 0;
+        bool prevEcho = Log.EchoToConsole;
+        Log.EchoToConsole = false;
+        try
+        {
+            TestLifecycleAndStageScene();
+            TestFaultGuardAndCircuitBreaker();
+            TestPointerHitTestDragAndBubble();
+            TestLayoutBoxScrollAndButton();
+            TestCssHtmlComponentAndTransition();
+            TestBuildPipelineTreeShakingAtlasAndMsdf();
+            TestEndToEndRoslynAndHotReload();
+        }
+        finally
+        {
+            Log.EchoToConsole = prevEcho;
+        }
+        Console.WriteLine($"[selftest] {_passed} PASS, {_failed} FAIL");
+        return _failed == 0;
+    }
+
+    // 1) Deterministik lifecycle + sabit Stage / dinamik Scene + Dialog kaliciligi
+    sealed class TraceNode : Node
+    {
+        public readonly List<string> Events;
+        public TraceNode(string name, List<string> events) { Name = name; Events = events; }
+        public override void OnEnter() => Events.Add(Name + ":Enter");
+        public override void OnReady() => Events.Add(Name + ":Ready");
+        public override void OnUpdate(float dt) => Events.Add(Name + ":Update");
+        public override void OnLateUpdate(float dt) => Events.Add(Name + ":Late");
+        public override void OnExit() => Events.Add(Name + ":Exit");
+    }
+
+    static void TestLifecycleAndStageScene()
+    {
+        var ev = new List<string>();
+        var stage = new Stage(1280, 720);
+
+        var dialog = stage.PushDialog(new TraceNode("Dlg", ev));
+        var s1 = new Scene { Name = "S1" };
+        var n1 = s1.AddChild(new TraceNode("N1", ev));
+        var n2 = n1.AddChild(new TraceNode("N2", ev));
+
+        stage.Goto(s1);
+        stage.Tick(1f / 60f);
+
+        // Sira: Dlg Enter+Ready, sonra N1 Enter -> N2 Enter -> N1 Ready -> N2 Ready -> Update -> Late
+        int iN1E = ev.IndexOf("N1:Enter");
+        int iN2E = ev.IndexOf("N2:Enter");
+        int iN1R = ev.IndexOf("N1:Ready");
+        int iN2R = ev.IndexOf("N2:Ready");
+        int iN1U = ev.IndexOf("N1:Update");
+        int iN1L = ev.IndexOf("N1:Late");
+        Check("Lifecycle.Order", iN1E >= 0 && iN1E < iN2E && iN2E < iN1R && iN1R < iN2R && iN2R < iN1U && iN1U < iN1L,
+            string.Join(",", ev));
+
+        // Sahne degisimi: eski sahne OnExit alir, Stage.DialogLayer altindaki Dlg yikilmaz.
+        var s2 = new Scene { Name = "S2" };
+        stage.Goto(s2);
+        Check("Stage.SceneExitAndDialogSurvives",
+            ev.Contains("N1:Exit") && ev.Contains("N2:Exit") && n1.IsDestroyed && !dialog.IsDestroyed && dialog.IsEntered);
+
+        // Frame ortasinda guvenli Destroy
+        var temp = s2.AddChild(new TraceNode("Temp", ev));
+        temp.Destroy();
+        Check("Lifecycle.DeferredDestroy", !temp.IsDestroyed);
+        stage.Tick(1f / 60f);
+        Check("Lifecycle.DeferredDestroyFlushed", temp.IsDestroyed && ev.Contains("Temp:Exit"));
+    }
+
+    // 2) FaultGuard + CircuitBreaker + yapisal Log
+    sealed class CrashingNode : Node
+    {
+        public int Attempts;
+        public override void OnUpdate(float dt)
+        {
+            Attempts++;
+            throw new InvalidOperationException("boom");
+        }
+    }
+
+    sealed class HealthyNode : Node
+    {
+        public int Ticks;
+        public override void OnUpdate(float dt) => Ticks++;
+    }
+
+    static void TestFaultGuardAndCircuitBreaker()
+    {
+        Log.Clear();
+        FaultGuard.ResetStats();
+        FaultGuard.MaxFaultsPerNode = 3;
+
+        var stage = new Stage(1280, 720);
+        var scene = new Scene { Name = "FaultScene" };
+        var bad = scene.AddChild(new CrashingNode { Name = "Bad" });
+        var good = scene.AddChild(new HealthyNode { Name = "Good" });
+        stage.Goto(scene);
+
+        for (int i = 0; i < 6; i++)
+            stage.Tick(1f / 60f);
+
+        Check("FaultGuard.IsolatesAfterThreshold", bad.Faulted && bad.Attempts == 3,
+            $"faulted={bad.Faulted}, attempts={bad.Attempts}");
+        Check("FaultGuard.SiblingKeepsRunning", good.Ticks == 6, $"ticks={good.Ticks}");
+
+        var tail = new LogEntry[8];
+        int n = Log.Tail(tail, 8);
+        bool hasIsolated = false;
+        for (int i = 0; i < n; i++)
+            if (tail[i].Level == LogLevel.Fault && tail[i].Context.Contains("Bad::OnUpdate"))
+                hasIsolated = true;
+        Check("FaultGuard.StructuredLogRecorded", hasIsolated, $"tailCount={n}");
+    }
+
+    // 3) Pointer hit-test, siralama, alpha=0, BlocksRaycast, drag vs click, bubble + e.Use()
+    sealed class ClickNode : Node
+    {
+        public int Clicks, Downs, DragStarts, Drags;
+        public bool ConsumeClick;
+        public Vec3 LastWorldTotal;
+        public bool ThrowOnClick;
+
+        public override void OnPointerDown(PointerEvent e) => Downs++;
+        public override void OnPointerClick(PointerEvent e)
+        {
+            if (ThrowOnClick) throw new Exception("click-boom");
+            Clicks++;
+            if (ConsumeClick) e.Use();
+        }
+        public override void OnDragStart(PointerEvent e) => DragStarts++;
+        public override void OnDrag(PointerEvent e)
+        {
+            Drags++;
+            LastWorldTotal = e.worldTotal;
+        }
+    }
+
+    static void TestPointerHitTestDragAndBubble()
+    {
+        var stage = new Stage(1280, 720);
+        var scene = new Scene { Name = "PtrScene" };
+        stage.Goto(scene);
+
+        // Parent + Child bubble testi
+        var parent = scene.AddChild(new ClickNode { Name = "Parent", X = 100, Y = 100, Width = 200, Height = 200, Interactive = true });
+        var child = parent.AddChild(new ClickNode { Name = "Child", X = 20, Y = 20, Width = 80, Height = 80, Interactive = true });
+
+        // Child'a tikla -> her ikisi de click alir (bubble)
+        stage.Pointer.Down(150, 150);
+        stage.Pointer.Up(150, 150);
+        Check("Pointer.BubbleBothReceive", child.Clicks == 1 && parent.Clicks == 1 && stage.Pointer.LastDownTarget == child);
+
+        // Child e.Use() ile keser -> parent almaz
+        child.ConsumeClick = true;
+        stage.Pointer.Down(150, 150);
+        stage.Pointer.Up(150, 150);
+        Check("Pointer.UseStopsBubble", child.Clicks == 2 && parent.Clicks == 1);
+
+        // Alpha == 0 olan ust katman tiklanmaz, alttaki kazanir
+        var invisibleTop = scene.AddChild(new ClickNode
+        {
+            Name = "Invis", X = 100, Y = 100, Width = 200, Height = 200,
+            SortingOrder = 50, Alpha = 0f, Interactive = true
+        });
+        stage.Pointer.Down(150, 150);
+        stage.Pointer.Up(150, 150);
+        Check("Pointer.AlphaZeroSkipped", invisibleTop.Clicks == 0 && child.Clicks == 3);
+
+        // SortingOrder yuksek olan kazanir + BlocksRaycast arkayi bloklar
+        var blocker = scene.AddChild(new Node
+        {
+            Name = "Blocker", X = 100, Y = 100, Width = 200, Height = 200,
+            SortingOrder = 10, BlocksRaycast = true
+        });
+        stage.Pointer.Down(150, 150);
+        stage.Pointer.Up(150, 150);
+        Check("Pointer.BlocksRaycastStopsBehind", child.Clicks == 3 && stage.Pointer.LastDownTarget == blocker);
+        blocker.Destroy();
+        stage.Tick(1f / 60f);
+
+        // Drag esigi: hareket >= DragThreshold -> click yerine drag
+        int prevClicks = child.Clicks;
+        stage.Pointer.Down(150, 150);
+        stage.Pointer.Move(152, 151); // esik alti
+        stage.Pointer.Move(200, 180); // esik ustu (+50, +30)
+        stage.Pointer.Up(200, 180);
+        Check("Pointer.DragVsClick",
+            child.DragStarts == 1 && child.Drags == 1 && child.Clicks == prevClicks
+            && MathF.Abs(child.LastWorldTotal.x - 50f) < 0.1f && MathF.Abs(child.LastWorldTotal.y - 30f) < 0.1f,
+            $"ds={child.DragStarts} d={child.Drags} wt={child.LastWorldTotal}");
+
+        // Pointer handler hata atarsa sahne cokmez, jest temiz kapanir
+        var faulty = scene.AddChild(new ClickNode
+        {
+            Name = "FaultyBtn", X = 500, Y = 100, Width = 100, Height = 100,
+            Interactive = true, ThrowOnClick = true
+        });
+        stage.Pointer.Down(550, 150);
+        stage.Pointer.Up(550, 150);
+        Check("Pointer.FaultProtected", faulty.FaultCount == 1);
+    }
+
+    // 4) LayoutBox lazy-pull, flex grow, FitScreen, ScrollBox klip + hit-test, Button
+    static void TestLayoutBoxScrollAndButton()
+    {
+        var stage = new Stage(1000, 600);
+        var scene = new Scene { Name = "LayoutScene" };
+        stage.Goto(scene);
+
+        // Lazy-pull flex grow: frame beklemeden okuma aninda cozulmeli
+        var row = scene.AddChild(new HBox
+        {
+            Name = "Row",
+            Width = 500,
+            Height = 100,
+            Spacing = 10,
+            Padding = new Vec4(20, 10, 20, 10) // L,T,R,B -> ic genislik = 460
+        });
+        var fixedChild = row.AddChild(new Box { Name = "Fixed", Width = 100, Height = 80 });
+        var grow1 = row.AddChild(new Box { Name = "G1", Grow = 1, Height = 80 });
+        var grow2 = row.AddChild(new Box { Name = "G2", Grow = 2, Height = 80 });
+        // Kalan alan: 460 - 100 - 2*10 (spacing) = 340 -> G1 = 113.33, G2 = 226.67
+        Check("Layout.LazyPullFlexGrow",
+            MathF.Abs(fixedChild.RectWidth - 100f) < 0.1f
+            && MathF.Abs(grow1.RectWidth - (340f / 3f)) < 0.2f
+            && MathF.Abs(grow2.RectWidth - (680f / 3f)) < 0.2f,
+            $"f={fixedChild.RectWidth:0.##} g1={grow1.RectWidth:0.##} g2={grow2.RectWidth:0.##}");
+
+        // FitScreen + Resize
+        var rootBox = scene.AddChild(new Box { Name = "Root", FitScreen = true });
+        Check("Layout.FitScreenInitial", MathF.Abs(rootBox.RectWidth - 1000f) < 0.1f && MathF.Abs(rootBox.RectHeight - 600f) < 0.1f);
+        stage.Resize(800, 480);
+        stage.Tick(1f / 60f);
+        Check("Layout.FitScreenResized", MathF.Abs(rootBox.RectWidth - 800f) < 0.1f && MathF.Abs(rootBox.RectHeight - 480f) < 0.1f,
+            $"w={rootBox.RectWidth} h={rootBox.RectHeight}");
+
+        // ScrollBox: klip disindaki oge tiklanmaz, scroll sonrasi tiklanir
+        var scroll = scene.AddChild(new ScrollBox
+        {
+            Name = "List",
+            Layout = LayoutMode.Vertical,
+            Width = 200,
+            Height = 100,
+            Pivot = new Vec2(0, 0),
+            X = 50,
+            Y = 50
+        });
+        int btn2Clicks = 0;
+        var b1 = scroll.AddChild(new Box { Name = "Item1", Width = 200, Height = 100, Interactive = true });
+        var b2 = scroll.AddChild(new Box { Name = "Item2", Width = 200, Height = 100, Interactive = true });
+        b2.Clicked += _ => btn2Clicks++;
+        stage.Tick(1f / 60f);
+
+        // Item2 y=150..250 -> scroll penceresi y=50..150 disinda: tiklanmamali
+        stage.Pointer.Down(150, 200);
+        stage.Pointer.Up(150, 200);
+        Check("Layout.ScrollClipBlocksOutside", btn2Clicks == 0);
+
+        // ScrollOffset.y = 100 -> Item2 artik y=50..150 icinde: tiklanmali
+        scroll.ScrollOffset = new Vec2(0, 100);
+        stage.Pointer.Down(150, 100);
+        stage.Pointer.Up(150, 100);
+        Check("Layout.ScrollAfterOffsetClickable", btn2Clicks == 1);
+
+        // Button Disabled
+        b2.Disabled = true;
+        stage.Pointer.Down(150, 100);
+        stage.Pointer.Up(150, 100);
+        Check("Layout.ButtonDisabledIgnoresClick", btn2Clicks == 1);
+    }
+
+    // 5) UiCompiler (.html + .css -> *.ui.g.cs) + UiView + KeyframeAnim + UiListPool
+    sealed class SampleView : UiView
+    {
+        public string Nick = "Mustafa";
+        public bool CanPlay = true;
+        public int Clicks;
+        public Label TitleLbl;
+        public Box PlayBtn;
+        public Box ListBox;
+        public UiListPool<(string Id, string Name), Label> Pool;
+        string _lastTitle;
+
+        static readonly KeyframeClip _popIn = new("popIn",
+            new KeyframeStop(0f, KeyframeMask.Opacity | KeyframeMask.Scale, opacity: 0f, scaleX: 0.5f, scaleY: 0.5f),
+            new KeyframeStop(1f, KeyframeMask.Opacity | KeyframeMask.Scale, opacity: 1f, scaleX: 1f, scaleY: 1f));
+
+        protected override void BuildUi()
+        {
+            TitleLbl = AddChild(new Label { Name = "title", Width = 200, Height = 30 });
+            PlayBtn = AddChild(new Box { Name = "play", Width = 120, Height = 40, Interactive = true });
+            PlayBtn.Clicked += _ => InvokeSafe("Play", () => Clicks++);
+            ListBox = AddChild(new VBox { Name = "list", Width = 200, Height = 200 });
+            Pool = new UiListPool<(string Id, string Name), Label>(
+                ListBox,
+                x => x.Id,
+                () => new Label { Width = 180, Height = 28 },
+                (row, item) => row.Text = item.Name);
+            AttachAnim(PlayBtn, _popIn, 0.2f, Ease.Linear);
+        }
+
+        protected override void SyncUi()
+        {
+            string t = "Hello " + Nick;
+            if (_lastTitle != t) { _lastTitle = t; TitleLbl.Text = t; }
+            PlayBtn.Disabled = !CanPlay;
+        }
+    }
+
+    static void TestCssHtmlComponentAndTransition()
+    {
+        // A) UiCompiler kod uretimi + component kompozisyonu + @keyframes + asset uyarisi
+        const string tokens = ":root { --accent: #40c676; --pad: 16px; }";
+        const string css = @"
+            @keyframes popIn { 0% { opacity: 0; transform: scale(0.8); } 100% { opacity: 1; transform: scale(1); } }
+            .root { display: flex; flex-direction: column; width: 400px; height: 300px; padding: var(--pad); gap: 10px; z-index: 10; }
+            .scroll-area { overflow-y: scroll; height: 120px; }
+            .italic-txt { font-style: italic; }
+            .btn { width: 120px; height: 40px; background: linear-gradient(var(--accent), #289e56); border-radius: 8px; transition: all 150ms ease-out; animation: popIn 200ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+            .btn:active { transform: scale(0.95); }
+            .btn:disabled { opacity: 0.3; }
+        ";
+        const string html = @"
+            <div id=""root"" class=""root"">
+              <TopBar id=""header"" />
+              <img src=""ui/missing.png"" />
+              <span id=""title"" class=""italic-txt"" hidden=""{IsHidden}"">Hello {Nick} ({Money:number})</span>
+              <div id=""scroller"" class=""scroll-area""></div>
+              <div id=""cardClick"" onclick=""OnCardClick"" onmousedown=""OnCardDown""></div>
+              <button id=""playBtn"" class=""btn"" onclick=""QuickPlay"" disabled=""{!CanPlay}"">PLAY</button>
+            </div>
+        ";
+        var known = new Dictionary<string, AssetInfo>(StringComparer.OrdinalIgnoreCase);
+        var res = UiCompiler.Compile("LobbyView", "Tekel.UI", html, css, tokens, null, known);
+        string code = res.GeneratedCode;
+        Check("UiGen.PartialClassAndIds",
+            code.Contains("public partial class LobbyView : UiView")
+            && code.Contains("protected TopBar Header;")
+            && code.Contains("protected ScrollBox Scroller;")
+            && code.Contains("protected Box CardClick;")
+            && code.Contains("protected Box PlayBtn;"));
+        Check("UiGen.ComponentComposition", code.Contains("new TopBar()"));
+        Check("UiGen.TypedBindingAndAction",
+            code.Contains("LocFormat.Apply(Money, \"number\"")
+            && code.Contains("InvokeSafe(\"OnCardClick\", OnCardClick)")
+            && code.Contains("InvokeSafe(\"OnCardDown\", OnCardDown)")
+            && code.Contains("InvokeSafe(\"QuickPlay\", QuickPlay)")
+            && code.Contains("Visible = !_v")
+            && code.Contains("SortingOrder = 10;")
+            && code.Contains("TextSkew = 0.22f;")
+            && code.Contains("Disabled = _v"));
+        Check("UiGen.KeyframesAndTransition",
+            code.Contains("KeyframeClip _kf0 = new(\"popIn\"")
+            && code.Contains("Ease.OutBack")
+            && code.Contains("transition = 0.15f"));
+        Check("UiGen.MissingAssetWarning",
+            res.Warnings.Count > 0 && res.Warnings[0].Contains("ui/missing.png"));
+
+        // B) Runtime UiView + KeyframeAnim (Slow-Mo + Replay) + UiListPool (kimlik bazli)
+        KeyframePlayer.TimeScale = 1f;
+        KeyframePlayer.Paused = false;
+        var stage = new Stage(800, 600);
+        var scene = new Scene { Name = "UiScene" };
+        var view = scene.AddChild(new SampleView { FitScreen = true });
+        stage.Goto(scene);
+
+        // Ilk frame (t=0): @keyframes baslangic degeri flash olmadan uygulanir
+        Check("UiView.KeyframeInitialApplied",
+            MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f && MathF.Abs(view.PlayBtn.ScaleX - 0.5f) < 0.01f,
+            $"a={view.PlayBtn.Alpha} sx={view.PlayBtn.ScaleX}");
+
+        // 0.1 sn sonra (sure 0.2 sn, linear) -> %50 = alpha 0.5, scale 0.75
+        stage.Tick(0.1f);
+        Check("UiView.KeyframeMidpoint",
+            MathF.Abs(view.PlayBtn.Alpha - 0.5f) < 0.02f && MathF.Abs(view.PlayBtn.ScaleX - 0.75f) < 0.02f,
+            $"a={view.PlayBtn.Alpha} sx={view.PlayBtn.ScaleX}");
+
+        // ReplayAnimations -> basa doner
+        view.ReplayAnimations();
+        Check("UiView.ReplayResetsAnim", MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f);
+
+        // Slow-Mo (0.5x): 0.1 sn tick -> 0.05 sn ilerler -> %25
+        KeyframePlayer.TimeScale = 0.5f;
+        stage.Tick(0.1f);
+        KeyframePlayer.TimeScale = 1f;
+        Check("UiView.SlowMoTimeScale", MathF.Abs(view.PlayBtn.Alpha - 0.25f) < 0.02f, $"a={view.PlayBtn.Alpha}");
+
+        // UiListPool: ayni key'li satir korunur, silinen duser
+        view.Pool.Sync(new[] { ("t1", "Table 1"), ("t2", "Table 2") });
+        var row0 = view.Pool.RowAt(0);
+        view.Pool.Sync(new[] { ("t1", "Table 1 VIP") });
+        stage.Tick(0.016f);
+        Check("UiView.ListPoolKeyedReuse",
+            view.Pool.Count == 1 && ReferenceEquals(view.Pool.RowAt(0), row0) && row0.Text == "Table 1 VIP");
+    }
+
+    // 6) BuildPipeline: asset bagimlilik agaci (tree-shaking), akilli atlas plani, MTSDF font bake + incremental cache + Assets.g.cs
+    static void TestBuildPipelineTreeShakingAtlasAndMsdf()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), "dp_build_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string src = Path.Combine(tmp, "src");
+            string lobbyDir = Path.Combine(src, "features", "lobby");
+            string tableDir = Path.Combine(src, "features", "table");
+            Directory.CreateDirectory(Path.Combine(lobbyDir, "sprites"));
+            Directory.CreateDirectory(tableDir);
+            Directory.CreateDirectory(Path.Combine(src, "shared", "sprites"));
+            Directory.CreateDirectory(Path.Combine(src, "shared", "fonts"));
+
+            // 4 PNG olustur: lobby_only (64x64), shared_icon (32x32), big_bg (1024x1024), experimental_unused (64x64)
+            File.WriteAllBytes(Path.Combine(lobbyDir, "sprites", "lobby_only.png"), PngWriter.Encode(new byte[64 * 64 * 4], 64, 64, false));
+            File.WriteAllBytes(Path.Combine(src, "shared", "sprites", "shared_icon.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
+            File.WriteAllBytes(Path.Combine(src, "shared", "sprites", "big_bg.png"), PngWriter.Encode(new byte[1024 * 1024 * 4], 1024, 1024, false));
+            File.WriteAllBytes(Path.Combine(src, "shared", "sprites", "experimental_unused.png"), PngWriter.Encode(new byte[64 * 64 * 4], 64, 64, false));
+
+            // 2 ekran HTML'i (goreli ./sprites/ ve ortak shared/sprites/ kullaniyor)
+            File.WriteAllText(Path.Combine(lobbyDir, "Lobby.html"),
+                "<div class=\"s\"><img src=\"./sprites/lobby_only.png\" /><img src=\"shared/sprites/shared_icon.png\" /><img src=\"shared/sprites/big_bg.png\" /></div>");
+            File.WriteAllText(Path.Combine(tableDir, "Table.html"),
+                "<div class=\"s\"><img src=\"shared/sprites/shared_icon.png\" /></div>");
+
+            // Gercek TTF varsa (Windows sistem fontu) MTSDF bake + incremental cache test et
+            string sysFont = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+            bool hasTtf = File.Exists(sysFont);
+            if (hasTtf)
+            {
+                File.Copy(sysFont, Path.Combine(src, "shared", "fonts", "main.ttf"));
+                File.WriteAllText(Path.Combine(tmp, "digiplay.json"),
+                    "{ \"name\": \"Test\", \"fonts\": { \"main\": \"shared/fonts/main.ttf\" }, \"atlasMaxSingleSize\": 512 }");
+            }
+
+            var r1 = BuildPipeline.Run(tmp, releaseMode: true);
+            var plan = r1.AtlasPlan;
+
+            Check("Build.UnusedExcludedFromRelease",
+                plan.ExcludedUnused.Contains("shared/sprites/experimental_unused.png") && plan.ExcludedUnused.Count == 1,
+                string.Join(",", plan.ExcludedUnused));
+            Check("Build.BigBgStandalone",
+                plan.Standalone.Contains("shared/sprites/big_bg.png"),
+                string.Join(",", plan.Standalone));
+            Check("Build.SmartAtlasCommonAndScreen",
+                plan.Groups.TryGetValue("common", out var common) && common.Contains("shared/sprites/shared_icon.png")
+                && plan.Groups.TryGetValue("lobby", out var lob) && lob.Contains("features/lobby/sprites/lobby_only.png"));
+
+            string genCs = File.ReadAllText(r1.GeneratedAssetsCsPath);
+            Check("Build.AssetsGCsGenerated",
+                genCs.Contains("Features_Lobby_Sprites_LobbyOnly") && genCs.Contains("Shared_Sprites_SharedIcon"));
+
+            if (hasTtf)
+            {
+                Check("Build.MsdfFontBaked", r1.BakedFonts == 1 && r1.CachedFonts == 0,
+                    $"baked={r1.BakedFonts} cached={r1.CachedFonts}");
+
+                // 2. calisma: degisiklik yok -> cache'ten atlanmali (BakedFonts == 0, CachedFonts == 1)
+                var r2 = BuildPipeline.Run(tmp, releaseMode: true);
+                Check("Build.MsdfFontIncrementalCache", r2.BakedFonts == 0 && r2.CachedFonts == 1,
+                    $"baked={r2.BakedFonts} cached={r2.CachedFonts}");
+
+                // Codec ile geri okuma dogrulamasi
+                var fontBytes = File.ReadAllBytes(Path.Combine(tmp, "library", "artifacts", "shared", "fonts", "main.ttf.font"));
+                var tableBytes = File.ReadAllBytes(Path.Combine(tmp, "library", "artifacts", "shared", "fonts", "main.ttf.sprites"));
+                var decodedTable = AssetCodec.Read(tableBytes, null) as SpriteTable;
+                var decodedFont = AssetCodec.Read(fontBytes, null) as Font;
+                Check("Build.MsdfCodecRoundtrip",
+                    SpriteTable.IsTable(tableBytes)
+                    && decodedTable != null && decodedTable.Regions.Count > 90
+                    && decodedFont != null && decodedFont.GlyphCount > 90,
+                    $"regions={decodedTable?.Regions.Count} glyphs={decodedFont?.GlyphCount}");
+            }
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    // 7) Uctan uca: pilot TekelOkey projesi -> BuildPipeline + UiCompiler -> In-Process Roslyn -> ALC Hot-Reload
+    static void TestEndToEndRoslynAndHotReload()
+    {
+        string gameDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "games", "ginrummy"));
+        if (!Directory.Exists(gameDir))
+        {
+            Check("E2E.GinRummyProjectFound", false, gameDir);
+            return;
+        }
+
+        var stage = new Stage(1280, 720);
+        using var host = new HotReloadHost(gameDir, stage);
+
+        bool ok1 = host.CompileAndLoad();
+        Check("E2E.RoslynCompileAndAlcLoad", ok1 && stage.CurrentScene != null, host.LastError);
+
+        // Async sheet.png decode tamamlanana kadar pompala ve gercek dokunun geldigini dogrula
+        for (int i = 0; i < 60 && host.Assets.PendingCount > 0; i++)
+        {
+            System.Threading.Thread.Sleep(10);
+            host.Assets.Tick(8, 0.016f);
+        }
+        var defFont = Fonts.Default;
+        var primaryFont = Fonts.Resolve("primary");
+        var boldFont = Fonts.Resolve("bold");
+        var lightFont = Fonts.Resolve("light");
+        Check("E2E.MsdfSheetDecoded",
+            host.Assets.PendingCount == 0 && defFont != null && defFont.Page != null
+            && defFont.Page.Width > 64 && defFont.Page.HasPieces,
+            $"pending={host.Assets.PendingCount} w={defFont?.Page?.Width} pieces={defFont?.Page?.HasPieces}");
+        Check("E2E.MultiFontAllLoadedDistinct",
+            primaryFont != null && boldFont != null && lightFont != null
+            && !ReferenceEquals(primaryFont, lightFont)
+            && !ReferenceEquals(boldFont, lightFont)
+            && primaryFont.Page != null && boldFont.Page != null && lightFont.Page != null,
+            $"p={primaryFont?.Page?.Width} b={boldFont?.Page?.Width} l={lightFont?.Page?.Width}");
+
+        var fbIcon = host.Assets.LoadSprite("shared/icons/facebook.svg");
+        Node FindRec(Node n, string nm) { if (n == null) return null; if (n.Name == nm) return n; for (int i = 0; i < n.ChildCount; i++) { var r = FindRec(n.ChildAt(i), nm); if (r != null) return r; } return null; }
+        var fbImg = FindRec(stage.CurrentScene, "fbBtn")?.ChildAt(0) as LayoutBox;
+        Check("E2E.MsdfIconAtlasLoaded",
+            fbIcon != null && fbIcon.IsRegion && fbIcon.Kind == RegionKind.Sdf
+            && fbIcon.W > 10 && fbIcon.LogicalWidth > 10 && fbIcon.Page != null && fbIcon.Page.Width > 32
+            && fbImg != null && fbImg.Sprite != null && fbImg.Sprite.Kind == RegionKind.Sdf,
+            $"reg={fbIcon?.IsRegion} kind={fbIcon?.Kind} imgSprite={fbImg?.Sprite?.Name}");
+
+        stage.Tick(1f / 60f);
+        var screen = stage.CurrentScene?.ChildCount > 0 ? stage.CurrentScene.ChildAt(0) as UiView : null;
+        Check("E2E.LobbyScreenMountedWithChildren", screen != null && screen.ChildCount > 0);
+
+        // 2. derleme + sicak reload (eski ALC Unload, yeni ALC yuklenir)
+        bool ok2 = host.CompileAndLoad();
+        Check("E2E.HotReloadSecondPass", ok2 && host.ReloadCount == 2 && stage.CurrentScene != null, host.LastError);
+
+        // 8) Otomatik SyncUi (Invalidate yok), Reusable Props + <slot />, Build-Time Tema
+        TestAutoSyncReusableAndBuildTimeTheme();
+        // 9) Tween havuzu + Net
+        TestTweenAndNet();
+        // 10) Remote Module (.pak + tree-shaking + izole load + fault auto-unload)
+        TestRemoteModulePakAndFaultIsolation();
+        // 11) DevHost AI RPC
+        TestDevRpc();
+        // 12) Digiplay Studio: DevicePresets + ProjectScaffolder E2E
+        TestStudioPresetsAndScaffolder();
+        // 13) Digiplay.Board: Digitoy.Common M.Codec + WsClient wire + TimeSync + BoardClient.On/Node.Listen
+        TestBoardClientAndCodec();
+    }
+
+    static void TestAutoSyncReusableAndBuildTimeTheme()
+    {
+        // A) Otomatik SyncUi: Invalidate() cagirmadan sadece alani degistirince sonraki Tick'te guncellenir
+        var stage = new Stage(800, 600);
+        var scene = new Scene { Name = "AutoSyncScene" };
+        var view = scene.AddChild(new SampleView { FitScreen = true });
+        stage.Goto(scene);
+        view.Nick = "AutoUpdated";
+        view.CanPlay = false;
+        stage.Tick(1f / 60f);
+        Check("UiView.AutoSyncWithoutInvalidate",
+            view.TitleLbl.Text == "Hello AutoUpdated" && view.PlayBtn.Disabled);
+
+        // B) Reusable component: prop gecirimi (sabit + reaktif) ve <slot />
+        var modalRes = UiCompiler.Compile("Modal", "Demo.UI",
+            "<div class=\"m\"><div class=\"body\"><slot /></div></div>", "");
+        Check("UiGen.SlotContainerGenerated",
+            modalRes.GeneratedCode.Contains("public override Box SlotContainer => _slotHost ?? this;"));
+
+        var hostRes = UiCompiler.Compile("HostScreen", "Demo.UI",
+            "<Modal id=\"dlg\" Title=\"Shop\" Count=\"{ItemCount}\"><span>Inside</span></Modal>", "");
+        string hc = hostRes.GeneratedCode;
+        Check("UiGen.ReusablePropsAndSlotChild",
+            hc.Contains(".Title = \"Shop\";")
+            && hc.Contains(".Count = _v")
+            && hc.Contains(".SlotContainer.AddChild("));
+
+        // C) Build-Time Tema: activeTheme="xmas" -> xmas tokens.css + xmas gorseli varsayilani ezer; ramazan hic girmez
+        string tmp = Path.Combine(Path.GetTempPath(), "dp_theme_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tmp, "src", "shared", "sprites"));
+            Directory.CreateDirectory(Path.Combine(tmp, "src", "features", "home"));
+            Directory.CreateDirectory(Path.Combine(tmp, "src", "themes", "xmas", "shared", "sprites"));
+            Directory.CreateDirectory(Path.Combine(tmp, "src", "themes", "ramazan", "shared", "sprites"));
+
+            File.WriteAllText(Path.Combine(tmp, "digiplay.json"),
+                "{ \"name\": \"ThemeGame\", \"activeTheme\": \"xmas\" }");
+            File.WriteAllText(Path.Combine(tmp, "src", "shared", "tokens.css"), ":root { --bg: #112233; }");
+            File.WriteAllText(Path.Combine(tmp, "src", "themes", "xmas", "tokens.css"), ":root { --bg: #aa1122; }");
+            File.WriteAllText(Path.Combine(tmp, "src", "themes", "ramazan", "tokens.css"), ":root { --bg: #00ff00; }");
+
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "Home.html"), "<div class=\"p\"><img src=\"shared/sprites/bg.png\" /></div>");
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "Home.css"), ".p { background: var(--bg); }");
+
+            // Varsayilan bg (64x64), xmas override bg (128x128), ramazan ozel (32x32 -> hic girmemeli)
+            File.WriteAllBytes(Path.Combine(tmp, "src", "shared", "sprites", "bg.png"), PngWriter.Encode(new byte[64 * 64 * 4], 64, 64, false));
+            File.WriteAllBytes(Path.Combine(tmp, "src", "themes", "xmas", "shared", "sprites", "bg.png"), PngWriter.Encode(new byte[128 * 128 * 4], 128, 128, false));
+            File.WriteAllBytes(Path.Combine(tmp, "src", "themes", "ramazan", "shared", "sprites", "lantern.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
+
+            var rep = BuildPipeline.Run(tmp, releaseMode: true);
+            string homeCs = File.ReadAllText(Path.Combine(tmp, "library", "generated", "Home.ui.g.cs"));
+            var scanned = DependencyGraph.ScanAssets(
+                Path.Combine(tmp, "src"),
+                Path.Combine(tmp, "src", "themes", "xmas"));
+
+            // #aa1122 = (170, 17, 34, 255)
+            Check("Theme.BuildTimeCssOverride", homeCs.Contains("new Color(170, 17, 34, 255)"));
+            Check("Theme.BuildTimeAssetOverrideAndIsolation",
+                scanned.TryGetValue("shared/sprites/bg.png", out var bgInfo)
+                && bgInfo.Width == 128
+                && bgInfo.FullPath.Contains("xmas")
+                && !scanned.ContainsKey("shared/sprites/lantern.png"),
+                $"w={bgInfo?.Width} path={bgInfo?.FullPath}");
+
+            // D) Standart HTML/CSS varsayilanlari + Flex metin hizalama
+            var defRes = UiCompiler.Compile("StdTest", "Demo.UI",
+                "<div id=\"plain\">Hi</div><button id=\"okBtn\">OK</button><div id=\"rowC\" class=\"rc\">Center</div><div id=\"colE\" class=\"ce\">Bottom</div>",
+                ".rc { display: flex; justify-content: center; align-items: center; } .ce { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }");
+            string dc = defRes.GeneratedCode;
+            Check("HtmlDefaults.DivBlockAnd16pxAndNoEllipsis",
+                dc.Contains("_n0.Layout = LayoutMode.Vertical;")
+                && dc.Contains("_n0.TextSize = 16f;")
+                && dc.Contains("_n0.TextEllipsis = false;"));
+            Check("HtmlDefaults.ButtonCenteredText",
+                dc.Contains("_n1.TextAlign = TextAlign.Center;")
+                && dc.Contains("_n1.TextAlignV = LayoutAlign.Center;"));
+            Check("HtmlDefaults.FlexRowAlignsText",
+                dc.Contains("_n2.TextAlign = TextAlign.Center;")
+                && dc.Contains("_n2.TextAlignV = LayoutAlign.Center;"));
+            Check("HtmlDefaults.FlexColAlignsText",
+                dc.Contains("_n3.TextAlign = TextAlign.Center;")
+                && dc.Contains("_n3.TextAlignV = LayoutAlign.End;"));
+
+            // E) Standart HTML inline RichText (<b>, <span class>, <br>, <a href>) -> tek Label + ic RichText
+            var richRes = UiCompiler.Compile("RichView", "Demo.UI",
+                "<p id=\"msg\">Win <b>{Gold:number}</b> <span class=\"gold\">Gold</span><br/><a href=\"terms\">Rules</a></p>",
+                ".gold { color: #f5c846; font-size: 20px; font-style: italic; }");
+            string rc = richRes.GeneratedCode;
+            Check("HtmlRichText.CompiledToSingleLabel",
+                rc.Contains("<b>") && rc.Contains("<color=#F5C846FF><size=20><i>Gold</i></size></color>")
+                && rc.Contains("\\n<link=terms>Rules</link>")
+                && !rc.Contains("_n1")); // ekstra child node yaratilmadi
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    // 9) TweenPool (ease, delay, yoyo, Then zinciri, Destroy iptali, OnDone fault izolasyonu) + Net
+    static void TestTweenAndNet()
+    {
+        var stage = new Stage(800, 600);
+        var scene = new Scene { Name = "TweenScene" };
+        stage.Goto(scene);
+
+        var n = scene.AddChild(new Node { Name = "Mover", X = 0f, Y = 0f });
+        bool done1 = false, done2 = false;
+        var h1 = n.TweenX(100f, 0.2f).Ease(Ease.Linear).OnDone(() => done1 = true);
+        var h2 = n.TweenY(50f, 0.2f).Ease(Ease.Linear).OnDone(() => done2 = true);
+        h1.Then(h2);
+
+        stage.Tick(0.1f);
+        Check("Tween.MidpointAndChainWaits",
+            MathF.Abs(n.X - 50f) < 0.5f && MathF.Abs(n.Y - 0f) < 0.01f && !done1 && h1.IsActive);
+
+        stage.Tick(0.1f);
+        Check("Tween.FirstDoneWakesSecond",
+            MathF.Abs(n.X - 100f) < 0.1f && done1 && !h1.IsActive && h2.IsActive);
+
+        stage.Tick(0.2f);
+        Check("Tween.ChainCompleted",
+            MathF.Abs(n.Y - 50f) < 0.1f && done2 && !h2.IsActive);
+
+        // Yoyo 2 tur: 0 -> 100 -> 0
+        var yNode = scene.AddChild(new Node { Name = "Yoyo", X = 0f });
+        yNode.TweenX(100f, 0.1f).Ease(Ease.Linear).Loops(2, yoyo: true);
+        stage.Tick(0.1f);
+        float peak = yNode.X;
+        stage.Tick(0.1f);
+        Check("Tween.YoyoReturnsToStart", MathF.Abs(peak - 100f) < 0.1f && MathF.Abs(yNode.X - 0f) < 0.1f,
+            $"peak={peak} end={yNode.X}");
+
+        // Hedef Destroy olunca tween sessizce iptal edilir
+        var temp = scene.AddChild(new Node { Name = "Temp" });
+        var ht = temp.TweenAlpha(0f, 1f);
+        temp.Destroy();
+        stage.Tick(0.05f);
+        stage.Tick(0.05f);
+        Check("Tween.CancelledOnTargetDestroy", !ht.IsActive);
+
+        // OnDone icindeki exception FaultGuard ile izole edilir
+        var fNode = scene.AddChild(new Node { Name = "FaultyTween" });
+        fNode.TweenX(10f, 0.05f).OnDone(() => throw new InvalidOperationException("tween-boom"));
+        stage.Tick(0.1f);
+        Check("Tween.OnDoneFaultProtected", fNode.FaultCount == 1);
+
+        // Net: HttpRequest header + method kurulumu
+        var req = new HttpRequest { Method = "POST", Url = "https://example.com/api" };
+        req.Header("X-Token", "abc");
+        Check("Net.HttpRequestReady", req.Method == "POST" && req.Url == "https://example.com/api");
+    }
+
+    // 10) Remote Module: .pak build (tree-shaking), izole load/unload, fault durumunda host korumasi + auto-unload
+    static void TestRemoteModulePakAndFaultIsolation()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), "dp_mod_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // A) Saglikli WelcomeOffer modulu (.html + .css + .cs + 1 kullanilan + 1 kullanilmayan PNG)
+            string offerDir = Path.Combine(tmp, "WelcomeOffer");
+            Directory.CreateDirectory(Path.Combine(offerDir, "src", "sprites"));
+
+            File.WriteAllText(Path.Combine(offerDir, "digiplay.json"), "{ \"name\": \"WelcomeOffer\" }");
+            File.WriteAllBytes(Path.Combine(offerDir, "src", "sprites", "gift.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
+            File.WriteAllBytes(Path.Combine(offerDir, "src", "sprites", "unused_draft.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
+            File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.html"),
+                "<div id=\"popup\" class=\"pop\"><img src=\"./sprites/gift.png\" /><span>{Title}</span><button id=\"buyBtn\" onclick=\"Buy\">BUY</button></div>");
+            File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.css"),
+                ".pop { width: 300px; height: 200px; background: #223344; border-radius: 12px; }");
+            File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.cs"), @"
+                using Digiplay;
+                namespace WelcomeOffer.UI;
+                public partial class OfferPopup {
+                    public string Title = ""Welcome Pack!"";
+                    public int Bought;
+                    void Buy() { Bought++; Title = ""Purchased!""; }
+                }");
+            File.WriteAllText(Path.Combine(offerDir, "src", "Entry.cs"), @"
+                using Digiplay;
+                using WelcomeOffer.UI;
+                namespace WelcomeOffer;
+                public sealed class OfferEntry : IModuleEntry {
+                    public Node CreateRoot(AssetDatabase assets) => new OfferPopup { Name = ""OfferRoot"" };
+                }");
+
+            string pakPath = Path.Combine(tmp, "welcome_offer.pak");
+            var packRes = ModulePacker.BuildPak(offerDir, pakPath);
+            Check("Module.PakBuiltWithTreeShaking",
+                packRes.Success && File.Exists(pakPath) && packRes.IncludedAssets == 1 && packRes.ExcludedUnusedAssets == 1,
+                string.Join(" | ", packRes.Errors));
+
+            var stage = new Stage(1280, 720);
+            var hostScene = new Scene { Name = "HostGame" };
+            var hostNode = hostScene.AddChild(new HealthyNode { Name = "HostLogic" });
+            stage.Goto(hostScene);
+
+            var mod = RemoteModule.Load(pakPath, stage.DialogLayer);
+            stage.Tick(1f / 60f);
+            Check("Module.LoadedIntoDialogLayer",
+                mod.IsLoaded && mod.Name == "WelcomeOffer" && mod.Root != null && stage.DialogLayer.ChildCount == 1,
+                mod.Error);
+
+            mod.Unload();
+            Check("Module.UnloadedCleanly", !mod.IsLoaded && stage.DialogLayer.ChildCount == 0);
+
+            // B) Patlayan BadOffer modulu -> FaultGuard + RemoteModule.TickAll otomatik izole & Unload eder, host devam eder
+            string badDir = Path.Combine(tmp, "BadOffer");
+            Directory.CreateDirectory(Path.Combine(badDir, "src"));
+            File.WriteAllText(Path.Combine(badDir, "digiplay.json"), "{ \"name\": \"BadOffer\" }");
+            File.WriteAllText(Path.Combine(badDir, "src", "BadEntry.cs"), @"
+                using System;
+                using Digiplay;
+                namespace BadOffer;
+                sealed class CrashNode : Node {
+                    public override void OnUpdate(float dt) => throw new InvalidOperationException(""remote-boom"");
+                }
+                public sealed class BadEntry : IModuleEntry {
+                    public Node CreateRoot(AssetDatabase assets) => new CrashNode { Name = ""BadRoot"" };
+                }");
+
+            string badPak = Path.Combine(tmp, "bad_offer.pak");
+            var badPack = ModulePacker.BuildPak(badDir, badPak);
+            Check("Module.BadPakBuilt", badPack.Success, string.Join(" | ", badPack.Errors));
+
+            FaultGuard.MaxFaultsPerNode = 3;
+            int ticksBefore = hostNode.Ticks;
+            var badMod = RemoteModule.Load(badPak, stage.DialogLayer);
+            for (int i = 0; i < 5; i++)
+                stage.Tick(1f / 60f);
+
+            Check("Module.FaultedAutoUnloadedAndHostAlive",
+                badMod.Faulted && !badMod.IsLoaded && stage.DialogLayer.ChildCount == 0
+                && hostNode.Ticks == ticksBefore + 5);
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    // 11) DevRpc: node.tree, render.describe, input.tap, log.tail
+    static void TestDevRpc()
+    {
+        var stage = new Stage(800, 600);
+        var scene = new Scene { Name = "RpcScene" };
+        int taps = 0;
+        var btn = scene.AddChild(new Box { Name = "TapMe", Width = 120, Height = 50, X = 100, Y = 100, Pivot = new Vec2(0, 0), Text = "GO", Interactive = true });
+        btn.Clicked += _ => taps++;
+        stage.Goto(scene);
+        stage.Tick(1f / 60f);
+
+        var rpc = new DevRpc(stage);
+
+        string treeJson = rpc.HandleJson("{\"cmd\":\"node.tree\"}");
+        Check("Rpc.NodeTree", treeJson.Contains("\"ok\":true") && treeJson.Contains("\"TapMe\""));
+
+        string descJson = rpc.HandleJson("{\"cmd\":\"render.describe\"}");
+        Check("Rpc.RenderDescribe", descJson.Contains("\"ok\":true") && descJson.Contains("\"GO\"") && descJson.Contains("\"interactive\":true"));
+
+        string tapJson = rpc.HandleJson("{\"cmd\":\"input.tap\",\"args\":{\"x\":150,\"y\":125}}");
+        Check("Rpc.InputTapHitsBox", tapJson.Contains("\"missed\":false") && tapJson.Contains("TapMe") && taps == 1, tapJson);
+
+        Log.Info("rpc-test", "hello-rpc");
+        string logJson = rpc.HandleJson("{\"cmd\":\"log.tail\",\"args\":{\"count\":5}}");
+        Check("Rpc.LogTail", logJson.Contains("\"ok\":true") && logJson.Contains("hello-rpc"));
+    }
+
+    // 12) Digiplay Studio: DevicePresets + ProjectScaffolder E2E (yeni proje uret -> Roslyn -> ALC yukle)
+    static void TestStudioPresetsAndScaffolder()
+    {
+        var iphone = DevicePresets.All[DevicePresets.FindIndex("iPhone 15 Pro")];
+        iphone.Resolve(portrait: true, 1280, 720, out float pw, out float ph);
+        iphone.Resolve(portrait: false, 1280, 720, out float lw, out float lh);
+        Check("Studio.DevicePresetAndOrientation", pw == 393 && ph == 852 && lw == 852 && lh == 393);
+
+        string tmp = Path.Combine(Path.GetTempPath(), "dp_scaffold_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            ProjectScaffolder.CreateProject(tmp, "DemoArcade");
+            var stage = new Stage(1280, 720);
+            using var host = new HotReloadHost(tmp, stage);
+            bool ok = host.CompileAndLoad();
+            Check("Studio.ScaffoldNewProjectAndCompile",
+                ok && host.ProjectName == "DemoArcade" && host.EntryTypeFullName == "DemoArcade.GameEntry" && stage.CurrentScene != null,
+                host.LastError);
+
+            // F1 Element Inspector + F2 Console testi
+            using var shell = new StudioShell(stage, tmp);
+            var testScene = new Scene { Name = "InspScene" };
+            var target = testScene.AddChild(new Box { Name = "HeroCard", X = 120, Y = 120, Width = 200, Height = 100, Pivot = new Vec2(0, 0), Text = "VIP" });
+            stage.Goto(testScene);
+            stage.Tick(1f / 60f);
+
+            shell.ToggleInspect();
+            bool picked = shell.TryInspectTap(180, 160);
+            Check("Studio.ElementInspectorPicksNode", picked && ReferenceEquals(shell.InspectedNode, target));
+
+            shell.ToggleConsole();
+            Check("Studio.ConsoleDrawerToggles", shell.ConsoleOpen);
+        }
+        finally
+        {
+            try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        }
+    }
+
+    // 13) Digiplay.Board: M.Codec + WsClient wire roundtrip + TimeSync + BoardClient.On / Node.Listen auto-unsubscribe
+    static void TestBoardClientAndCodec()
+    {
+        // A) Digitoy.Common M.Codec + WsClient wire framing roundtrip
+        using var ws = new Digiplay.Board.WsClient();
+        var authReq = new M.AuthRequest { GameId = 1, Token = "dev-123" };
+        byte[] wire = ws.EncodeRequest(42, M.Endpoint.AuthLogin, authReq);
+        Check("Board.CodecEncodeRequest", wire != null && wire.Length > 10);
+
+        // Sunucu cevabi simule et: [reqId=42][AuthResult]
+        var srvCodec = new M.Codec(isClient: false);
+        srvCodec.BeginEncoding();
+        srvCodec.Encode(42L);
+        srvCodec.EncodeObject(M.AuthResult.Success("tok-xyz", 9001));
+        var seg = srvCodec.GetBuffer();
+        bool decOk = ws.DecodePacket(seg.Array, seg.Offset, seg.Count, out long? rid, out object payload);
+        var authRes = payload as M.AuthResult;
+        Check("Board.CodecDecodeAuthResult",
+            decOk && rid == 42 && authRes != null && authRes.Ok && authRes.PlayerId == 9001 && authRes.Token == "tok-xyz");
+
+        // B) TimeSync
+        var ts = new Digiplay.Board.TimeSync();
+        long fakeServer = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300;
+        ts.Sync(fakeServer);
+        Check("Board.TimeSyncOffset", ts.IsSynced && Math.Abs(ts.Offset - 300) <= 2);
+
+        // C) BoardClient tipli On<TEvent> + Node.Listen otomatik unsubscribe + FaultGuard korumasi
+        using var client = new Digiplay.Board.BoardClient();
+        var stage = new Stage(800, 600);
+        var scene = new Scene { Name = "BoardScene" };
+        var n1 = scene.AddChild(new Node { Name = "ListenerNode" });
+        stage.Goto(scene);
+
+        int received = 0;
+        Digiplay.Board.NodeBoardExtensions.Listen<M.AuthResult>(n1, client, r => received += (int)r.PlayerId);
+        client.On<M.AuthResult>(_ => throw new InvalidOperationException("handler-boom"));
+
+        client.DispatchEvent(M.AuthResult.Success("t", 7));
+        Check("Board.TypedEventAndFaultIsolation", received == 7);
+
+        // Node destroy olunca Listen otomatik dusurulur (event leak = 0)
+        n1.Destroy();
+        stage.Tick(1f / 60f);
+        client.DispatchEvent(M.AuthResult.Success("t", 10));
+        Check("Board.NodeListenAutoUnsubscribesOnDestroy", received == 7);
+
+        // D) PlayerStore & TableStore push guncellemeleri + otomatik TimeSync
+        long srvNow = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 120;
+        var ps = new M.PlayerState { PlayerId = 55, Nick = "OkeyMaster", CurrentTableId = 777, ServerTime = srvNow };
+        ps.Inventory["coin"] = new M.InventoryItem { Amount = 4500 };
+        client.DispatchEvent(ps);
+        Check("Board.PlayerStorePushAndTimeSync",
+            client.Player.PlayerId == 55 && client.Player.Nick == "OkeyMaster"
+            && client.Player.CurrentTableId == 777 && client.Player.ItemAmount("coin") == 4500
+            && client.Time.IsSynced && Math.Abs(client.Time.Offset - 120) <= 2);
+
+        bool tableEvt = false;
+        client.Table.OnStateChanged += _ => tableEvt = true;
+        client.DispatchEvent(new M.TableState { TableId = 777, Phase = M.TablePhase.Playing });
+        Check("Board.TableStorePush",
+            tableEvt && client.Table.InTable && client.Table.Current.TableId == 777 && client.Table.Current.Phase == M.TablePhase.Playing);
+
+        // E) ServerDirectory JSON parse + gateway failover
+        var dir = new Digiplay.Board.ServerDirectory();
+        bool parsed = dir.ApplyJson("{\"gateways\":[\"node0.digitoy.co\",\"node1.digitoy.co\"],\"seeds\":[\"https://api.digitoy.co\"]}");
+        Check("Board.ServerDirectoryParseAndFailover",
+            parsed && dir.CurrentWebSocketUrl() == "ws://node0.digitoy.co/api/websocket/connect"
+            && dir.MarkUnreachable()
+            && dir.CurrentWebSocketUrl() == "ws://node1.digitoy.co/api/websocket/connect"
+            && !dir.MarkUnreachable());
+
+        // F) CSV Localization (RFC-4180 cok satirli + tirnak + modül scope) + data-loc + LoadSprite
+        const string hostCsv = "key,en,tr\ncommon.ok,OK,TAMAM\nwelcome,\"Hello, \"\"VIP\"\"\nLine 2\",\"Merhaba, \"\"VIP\"\"\nSatir 2\"\n";
+        const string modCsv = "key,en,tr\noffer.title,Special Pack,Ozel Paket\n";
+        var hostTab = LocaleCsv.Parse(hostCsv);
+        var modTab = LocaleCsv.Parse(modCsv);
+        Localize.ClearScopes();
+        Localize.Language = "en";
+        Localize.AddScope(hostTab);
+        Check("Locale.CsvParseMultilineAndQuotes",
+            Localize.Get("common.ok") == "OK" && Localize.Get("welcome") == "Hello, \"VIP\"\nLine 2");
+
+        Localize.Language = "tr";
+        Check("Locale.LanguageSwitch", Localize.Get("common.ok") == "TAMAM" && Localize.Get("welcome").StartsWith("Merhaba, \"VIP\""));
+
+        Localize.AddScope(modTab, highPriority: true);
+        Check("Locale.ModuleScopeAdded", Localize.Get("offer.title") == "Ozel Paket" && Localize.Get("common.ok") == "TAMAM");
+        Localize.RemoveScope(modTab);
+        Check("Locale.ModuleScopeRemovedCleanly", Localize.Get("offer.title").StartsWith("[MISSING:"));
+        Localize.ClearScopes();
+        Localize.Language = null;
+
+        var locKeys = new HashSet<string>(StringComparer.Ordinal) { "login.retry" };
+        var locUi = UiCompiler.Compile("LocTest", "Demo.UI",
+            "<div class=\"bg\"><img src=\"ui/logo.png\" /><button data-loc=\"login.retry\">RETRY</button><span data-loc=\"bad.key\">X</span></div>",
+            ".bg { background-image: url(\"ui/bg.png\"); }",
+            knownLocKeys: locKeys);
+        Check("UiGen.DataLocAndSpriteLoad",
+            locUi.GeneratedCode.Contains("Localize.Get(\"login.retry\")")
+            && locUi.GeneratedCode.Contains("LoadSprite(\"ui/logo.png\")")
+            && locUi.GeneratedCode.Contains("LoadSprite(\"ui/bg.png\")")
+            && locUi.Warnings.Exists(w => w.Contains("bad.key")));
+
+        var cssFull = UiCompiler.Compile("FullCssTest", "Demo.UI",
+            "<div class=\"root\"><img class=\"bg\" src=\"a.png\" /><span class=\"ver\">v1</span></div>",
+            ".root { width: 100%; height: 100%; overflow: hidden; } .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } .ver { position: absolute; right: 18px; bottom: 10px; }");
+        Check("Css.FullSizeAndAbsRightBottom",
+            cssFull.GeneratedCode.Contains("_n0.Grow = 1f;")
+            && cssFull.GeneratedCode.Contains("_n1.AnchorMax = new Vec2(1f, 1f);")
+            && cssFull.GeneratedCode.Contains("_n2.AnchoredPos = new Vec2(-18f, -10f);"));
+
+        // G) FitPerspective otomatik z + farkli aspect + perspektif pointer hit-test
+        var pStage = new Stage(1280, 720);
+        pStage.UseFitPerspective(1280, 720, 60f);
+        pStage.Resize(2532, 1170); // iPhone genis landscape (~2.16 aspect)
+        bool wideOk = pStage.CameraDistance > 500f && MathF.Abs(pStage.ViewportHeight - 720f) < 1f && pStage.ViewportWidth > 1500f;
+        pStage.Resize(1024, 768); // iPad 4:3 -> yatay 1280 korunur, dikey genisler (960)
+        bool tallOk = MathF.Abs(pStage.ViewportWidth - 1280f) < 1f && MathF.Abs(pStage.ViewportHeight - 960f) < 1f;
+        var pScene = new Scene();
+        int pClicks = 0;
+        var pRoot = pScene.AddChild(new Box { FitScreen = true, Layout = LayoutMode.Vertical, AlignChildren = LayoutAlign.Center, JustifyChildren = LayoutJustify.Center });
+        var pBtn = pRoot.AddChild(new Box { Width = 200, Height = 80, Interactive = true });
+        pBtn.Clicked += _ => pClicks++;
+        pStage.Goto(pScene);
+        pStage.Tick(1f / 60f);
+        pStage.Pointer.Down(640, 480);
+        pStage.Pointer.Up(640, 480);
+        Check("Camera.FitPerspectiveAutoZAndPicking", wideOk && tallOk && pClicks == 1,
+            $"wide={wideOk} tall={tallOk} clicks={pClicks} vw={pStage.ViewportWidth:F1} vh={pStage.ViewportHeight:F1} d={pStage.CameraDistance:F1}");
+
+        // H) Dev Inspector kaynak haritasi (HTML satir no + CSS class satir no)
+        var srcUi = UiCompiler.Compile("SrcMapTest", "Demo.UI",
+            "<div class=\"wrap\">\n  <button class=\"btn fb-btn\">GO</button>\n</div>",
+            ".wrap { width: 100%; }\n\n.fb-btn { width: 200px; }\n",
+            htmlSourcePath: "src/Demo.html",
+            cssSourcePath: "src/Demo.css");
+        Check("UiGen.DebugSourceLocationMapped",
+            srcUi.GeneratedCode.Contains("DebugSourceFile = \"src/Demo.html\"")
+            && srcUi.GeneratedCode.Contains("DebugSourceLine = 2;")
+            && srcUi.GeneratedCode.Contains("DebugCssClass = \"btn fb-btn\"")
+            && srcUi.GeneratedCode.Contains("DebugCssFile = \"src/Demo.css\"")
+            && srcUi.GeneratedCode.Contains("DebugCssLine = 3;"));
+
+        // I) Authored CssRuleEditor + HtmlSourceEditor (runtime deger sizmaz)
+        string edTmp = Path.Combine(Path.GetTempPath(), "dp_ed_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(edTmp);
+        try
+        {
+            string cssPath = Path.Combine(edTmp, "Test.css");
+            File.WriteAllText(cssPath, ".a {\n  width: 100%;\n  color: var(--gold);\n}\n\n.fb-icon {\n  width: 28px;\n  color: #ffffff;\n}\n");
+            var r0 = CssRuleEditor.ReadRule(cssPath, "fb-icon");
+            bool readOk = r0 != null && r0.Line == 6 && r0.Props.Count == 2 && r0.Props[0].Value == "28px";
+            CssRuleEditor.WriteRule(cssPath, "fb-icon",
+                new Dictionary<string, string> { ["width"] = "34px", ["margin-top"] = "4px" },
+                new[] { "color" });
+            var r1 = CssRuleEditor.ReadRule(cssPath, "fb-icon");
+            var rA = CssRuleEditor.ReadRule(cssPath, "a");
+            Check("Inspector.CssRuleEditorReadWrite",
+                readOk && r1 != null && r1.Props.Count == 2
+                && r1.Props[0].Name == "width" && r1.Props[0].Value == "34px"
+                && r1.Props[1].Name == "margin-top" && r1.Props[1].Value == "4px"
+                && rA != null && rA.Props[0].Value == "100%" && rA.Props[1].Value == "var(--gold)");
+
+            string htmlPath = Path.Combine(edTmp, "Test.html");
+            File.WriteAllText(htmlPath, "<div>\n  <span class=\"a\">{A}</span>\n  <span class=\"b\">{B}</span>\n</div>\n");
+            HtmlSourceEditor.Apply(htmlPath, 3, HtmlSourceEditor.ActionKind.MoveUp);
+            string afterUp = File.ReadAllText(htmlPath);
+            HtmlSourceEditor.Apply(htmlPath, 2, HtmlSourceEditor.ActionKind.Duplicate);
+            string afterDup = File.ReadAllText(htmlPath);
+            HtmlSourceEditor.Apply(htmlPath, 3, HtmlSourceEditor.ActionKind.Delete);
+            string afterDel = File.ReadAllText(htmlPath);
+            Check("Inspector.HtmlSourceEditorMoveDupDel",
+                afterUp.IndexOf("{B}", StringComparison.Ordinal) < afterUp.IndexOf("{A}", StringComparison.Ordinal)
+                && afterDup.Split("{B}").Length == 3
+                && afterDel == afterUp);
+
+            var pp = new ParticlePreset();
+            pp.Layers.Add(new ParticleLayerDef { Name = "glitter", Sprite = "a.png", Rate = 12f, ColorHex = "#FFB900", NoiseStrength = 18f });
+            var pp2 = ParticlePreset.Parse(pp.ToJson());
+            Check("Particle.PresetParseRoundtrip",
+                pp2.Layers.Count == 1 && pp2.Layers[0].Name == "glitter"
+                && MathF.Abs(pp2.Layers[0].Rate - 12f) < 0.01f
+                && pp2.Layers[0].ColorHex == "#FFB900"
+                && MathF.Abs(pp2.Layers[0].NoiseStrength - 18f) < 0.01f);
+
+            // J) Generic NodeSchema (tip-ozel kod olmadan ParticleNode/herhangi Node okuma & dot-path yazma)
+            var testPn = new ParticleNode { Name = "TestFx" };
+            var schema = NodeSchema.Inspect(testPn);
+            bool set1 = NodeSchema.SetPath(testPn, "noise.strength", System.Text.Json.JsonDocument.Parse("42.5").RootElement);
+            bool set2 = NodeSchema.SetPath(testPn, "emission.rateOverTime", System.Text.Json.JsonDocument.Parse("25").RootElement);
+            bool set3 = NodeSchema.SetPath(testPn, "color.color", System.Text.Json.JsonDocument.Parse("\"#FF00AA\"").RootElement);
+            bool set4 = NodeSchema.SetPath(testPn, "BlendMode", System.Text.Json.JsonDocument.Parse("\"Additive\"").RootElement);
+            Check("Studio.GenericNodeSchemaReadWrite",
+                schema.Count > 10 && set1 && set2 && set3 && set4
+                && MathF.Abs(testPn.noise.strength - 42.5f) < 0.01f
+                && MathF.Abs(testPn.emission.rateOverTime - 25f) < 0.01f
+                && testPn.color.color.r == 255 && testPn.color.color.g == 0 && testPn.color.color.b == 170
+                && testPn.BlendMode == BlendMode.Additive);
+        }
+        finally
+        {
+            try { Directory.Delete(edTmp, true); } catch { }
+        }
+    }
+}

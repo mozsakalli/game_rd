@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DigiplayStudio</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Digiplay.Core.csproj" />
+    <ProjectReference Include="..\board\Digiplay.Board.csproj" />
+    <ProjectReference Include="..\build\Digiplay.Build.csproj" />
+    <Reference Include="Digitoy.Common">
+      <HintPath>..\board\libs\Digitoy.Common.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,52 @@
+<div id="root" class="login-root">
+  <img class="bg-glow" src="shared/sprites/UI_Bg_glow.png" />
+
+  <div class="center-stack">
+    <div id="logoStage" class="logo-stage">
+      <div id="fxLayer" class="fx-layer"></div>
+      <img class="suit-spades" src="./sprites/LoginLogoParticleSpades.png" />
+      <img class="suit-hearts" src="./sprites/LoginLogoParticleHearts.png" />
+      <img class="suit-clubs" src="./sprites/LoginLogoParticleClubs.png" />
+      <img class="suit-diamonds" src="./sprites/LoginLogoParticleDiamonds.png" />
+      <img class="card-tl" src="./sprites/LoginLogoParticleCard_4.png" />
+      <img class="card-tr" src="./sprites/LoginLogoParticleCard_2.png" />
+      <img class="card-bl" src="./sprites/LoginLogoParticleCard_1.png" />
+      <img class="card-br" src="./sprites/LoginLogoParticleCard_3.png" />
+      <img class="logo-base" src="./sprites/LoginLogoBase.png" />
+      <img class="logo-neon" src="./sprites/LoginLogoNeon.png" />
+      <img class="logo-rummy" src="./sprites/LoginLogoRummy.png" />
+      <img class="logo-gin" src="./sprites/LoginLogoGin.png" />
+      <img class="logo-extra" src="./sprites/LoginLogoExtra.png" />
+    </div>
+
+    <div id="progressArea" class="progress-area" hidden="{!ShowProgress}">
+      <div class="bar-track">
+        <div id="barFill" class="bar-fill"></div>
+      </div>
+      <span id="statusLbl" class="status-text">{StatusText}</span>
+    </div>
+
+    <div id="loginForm" class="login-form" hidden="{!ShowForm}">
+      <span class="error-text" hidden="{!HasError}">{StatusText}</span>
+      <div class="platform-row">
+        <button id="fbBtn" class="fb-btn" onclick="OnFacebook">
+          <img class="btn-icon fb-icon" src="shared/icons/facebook.svg" />
+          <span class="fb-lbl" data-loc="login.button.facebook">CONNECT</span>
+        </button>
+        <button id="appleBtn" class="apple-btn" onclick="OnApple">
+          <img class="btn-icon apple-icon" src="shared/icons/apple.svg" />
+          <span class="apple-lbl" data-loc="login.button.apple">Sign in with Apple</span>
+        </button>
+      </div>
+      <div class="or-row">
+        <div class="or-line"></div>
+        <span class="or-label" data-loc="login.or">OR</span>
+        <div class="or-line"></div>
+      </div>
+      <button id="guestBtn" class="guest-btn" data-loc="login.button.guest" onclick="OnGuest">LOGIN AS GUEST</button>
+    </div>
+  </div>
+
+  <p class="agreement">By logging in you accept our <b><u>Privacy Policy</u></b> and <b><u>Terms of use</u></b></p>
+  <span class="version-lbl">{VersionText}</span>
+</div>

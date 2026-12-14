@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Digiplay.Board</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\Digiplay.Core.csproj" />
+    <Reference Include="Digitoy.Common">
+      <HintPath>libs\Digitoy.Common.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

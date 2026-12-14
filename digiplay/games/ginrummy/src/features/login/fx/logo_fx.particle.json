@@ -1,0 +1,74 @@
+{
+  "layers": [
+    {
+      "name": "big_particles",
+      "sprite": "features/login/sprites/particle_2.png",
+      "blend": "additive",
+      "maxParticles": 96,
+      "rate": 5,
+      "lifeMin": 3.5, "lifeMax": 8,
+      "sizeMin": 14, "sizeMax": 120,
+      "speedMin": 1.8, "speedMax": 6,
+      "boxW": 480, "boxH": 120,
+      "color": "#FFA200", "maxAlpha": 0.16,
+      "fade": "peak",
+      "noiseStrength": 10, "noiseFrequency": 0.004, "noiseScroll": 0.9
+    },
+    {
+      "name": "glitter",
+      "sprite": "features/login/sprites/circle_2.png",
+      "blend": "additive",
+      "maxParticles": 96,
+      "rate": 10,
+      "lifeMin": 2.5, "lifeMax": 6,
+      "sizeMin": 12, "sizeMax": 58,
+      "speedMin": 3, "speedMax": 10,
+      "boxW": 720, "boxH": 120,
+      "color": "#FFB900", "maxAlpha": 0.85,
+      "fade": "bell",
+      "noiseStrength": 14, "noiseFrequency": 0.006, "noiseScroll": 0.9
+    },
+    {
+      "name": "small_particles_0",
+      "sprite": "features/login/sprites/circle_2.png",
+      "blend": "additive",
+      "maxParticles": 96,
+      "rate": 10,
+      "lifeMin": 3.5, "lifeMax": 8,
+      "sizeMin": 6, "sizeMax": 24,
+      "speedMin": 2.4, "speedMax": 8,
+      "boxW": 600, "boxH": 120,
+      "color": "#FFA200", "maxAlpha": 0.9,
+      "fade": "peak",
+      "noiseStrength": 20, "noiseFrequency": 0.01, "noiseScroll": 0.9
+    },
+    {
+      "name": "small_particles_1",
+      "sprite": "features/login/sprites/circle_1.png",
+      "blend": "additive",
+      "maxParticles": 96,
+      "rate": 10,
+      "lifeMin": 3.5, "lifeMax": 8,
+      "sizeMin": 2, "sizeMax": 6,
+      "speedMin": 2.4, "speedMax": 8,
+      "boxW": 600, "boxH": 120,
+      "color": "#FFCB7C", "maxAlpha": 1,
+      "fade": "peak",
+      "noiseStrength": 22, "noiseFrequency": 0.01, "noiseScroll": 0.9
+    },
+    {
+      "name": "small_particles_2",
+      "sprite": "features/login/sprites/particle_1.png",
+      "blend": "additive",
+      "maxParticles": 96,
+      "rate": 5,
+      "lifeMin": 3.5, "lifeMax": 8,
+      "sizeMin": 6, "sizeMax": 24,
+      "speedMin": 3, "speedMax": 10,
+      "boxW": 600, "boxH": 120,
+      "color": "#FFA200", "maxAlpha": 0.95,
+      "fade": "peak",
+      "noiseStrength": 22, "noiseFrequency": 0.01, "noiseScroll": 0.9
+    }
+  ]
+}

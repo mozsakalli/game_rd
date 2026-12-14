@@ -156,6 +156,7 @@ public sealed class MovieClip : Component
     int _segmentEnd = -1;   // segment oynatma: bu frame'e varinca bit (>=0 iken aktif)
     string _stateLabel;     // Label ile set edilen durum segmenti
     string _returnLabel;    // Trigger bitince donulecek durum segmenti
+    string _triggerLabel;   // oynayan tepki segmenti (ListBinding Exit yoklamasi icin; Goto/EndSegment temizler)
 
     public bool IsPlaying => _playing;
     public int CurrentFrame => (int)_frame;
@@ -172,6 +173,7 @@ public sealed class MovieClip : Component
             EnsureBuilt();
             _playing = false;
             _segmentEnd = -1;
+            _triggerLabel = null;
             _frame = Wrap(value);
             SampleFrame(_frame);
         }
@@ -216,15 +218,21 @@ public sealed class MovieClip : Component
 
     // TEPKI SEGMENTI (BindingContext.Fire): segment bir kez oynar, bitince aktif durum segmentinin
     // son frame'ine (durmus) doner. Bilinmeyen etiket no-op.
-    public void Trigger(string label)
+    public bool Trigger(string label)
     {
         if (_gameObject?._scene != null && !_gameObject._scene.Simulating)
-            return;
+            return false;
         if (FrameOfLabel(label) < 0)
-            return;
+            return false;
         _returnLabel = _stateLabel ?? _returnLabel ?? CurrentLabel;
         PlaySegment(label);
+        _triggerLabel = label;
+        return true;
     }
+
+    // Tepki segmenti hala oynuyor mu (tek frame'lik segment poz = oynamaz, aninda biter sayilir).
+    internal bool IsTriggerActive(string label) =>
+        _playing && _segmentEnd >= 0 && string.Equals(_triggerLabel, label, StringComparison.Ordinal);
 
     void PlaySegment(string label)
     {
@@ -253,6 +261,7 @@ public sealed class MovieClip : Component
     void EndSegment()
     {
         _segmentEnd = -1;
+        _triggerLabel = null;
         var ret = _returnLabel;
         _returnLabel = null;
         int target = ret != null ? SegmentLastFrame(ret) : -1;
@@ -334,6 +343,7 @@ public sealed class MovieClip : Component
         _frame = frame;
         _playing = play;
         _segmentEnd = -1; // PlaySegment Goto'dan sonra tekrar kurar
+        _triggerLabel = null;
         _gotoSerial++;
         if (_gotoDepth < 4)
         {

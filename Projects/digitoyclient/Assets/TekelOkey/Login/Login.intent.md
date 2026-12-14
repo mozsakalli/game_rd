@@ -40,3 +40,15 @@ güvenilir ölçüm için play açıkken `restart=true` (yanıtta `restarted:tru
 4 adet `goId:RenderGroup:0` / `Alpha` (Mask=1) track'i: 0 Hold → aynı başlangıç karesi → 1 (aynı ease/zaman). Track sayısı 27→16.
 **INVARIANT (günceller):** fade = `RenderGroup.Alpha`; LayoutBox renk alanlarına dokunulmaz. Butona yeni renk alanı eklemek clip değişikliği gerektirmez.
 **Doğrulama:** frame 30 / 60 screenshot: kademeli giriş ve son kare authored. Sahne KAYDEDİLMEDİ (undo'lu).
+
+## 2026-12-07 — Module binding örneği: ConnectionModule + canlı sunucu
+**Prompt:** Binding sisteminin gerçek örneği. GUEST'e tık → `ConnectionModule.Connect` → canlı sunucu; UI yalnız bind ile değişsin. Geçici tık component'i (Button/Call tasarımı sonraya).
+**Yapı:** ROOT'a `ConnectionModule` (scope). FB/APPLE/GUEST'e geçici `LoginClick` (Provider facebook/apple/guest). BUTTONS `Active@bind: ShowButtons`.
+Yeni `ROOT/STATUS` (LayoutBox bold 52, merkez, anchoredPos 0 278): `text@bind: Status`, `Active@bind: IsBusy`; MovieClip (PlayOnStart=false) Labels
+LoadingSettings 0 / Connecting 10 / Reconnecting 30 / Connected 40, Scale pulse 10–29 + Actions[29] GotoAndPlay Connecting, `Label@bind: State`.
+Yeni `ROOT/ERROR` (34, kırmızı, 0 370): `text@bind: Error`, `Active@bind: HasError`.
+**INVARIANTLAR:** Sahnede sunucu kodu yok; tek kaynak `ConnectionModule` (`Server.Current` okur). Buton görünürlüğü, status metni ve pulse yalnız bind ile. Intro MovieClip'e dokunulmadı.
+Label adları `Server.State` enum adlarıyla birebir (enum→label sözleşmesi).
+**Doğrulama:** `sim.run` → butonlar görünür, STATUS/ERROR gizli; `input.tap` GUEST → `LoginClick.OnPointerClick` → butonlar kayboldu, STATUS "LoadingSettings"; ~6 s sonra
+`live.get ROOT ConnectionModule` State=Connected, IsConnected=true, STATUS gizlendi. Not: `Server` statik; play restart'ta bağlı kalır (modül Park etmiyor — karar bekliyor).
+Sahne KAYDEDİLMEDİ (undo'lu). `LoginClick` geçicidir.

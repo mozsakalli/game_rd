@@ -1,0 +1,20 @@
+<div id="root" class="lobby-root">
+  <div class="top-bar">
+    <span class="brand">GIN RUMMY EXTRA</span>
+    <span class="badge">{StatusText}</span>
+    <span class="chip">{PlayerSummary}</span>
+  </div>
+
+  <div class="body">
+    <div class="card">
+      <span class="card-title">LIVE SERVER</span>
+      <span class="line">{ServerText}</span>
+      <span class="line">{ConfigText}</span>
+      <span class="line">{TableText}</span>
+      <div class="actions">
+        <button id="refreshBtn" class="btn-secondary" data-loc="lobby.tables" onclick="OnRefreshTables">TABLES</button>
+        <button id="playBtn" class="btn-primary" data-loc="lobby.play" onclick="OnPlayNow">PLAY NOW</button>
+      </div>
+    </div>
+  </div>
+</div>

@@ -14,7 +14,21 @@
   (kaynak yok → kaynaklar; tip uyumsuz; List kaynağı). `comp.schema.bindTargets` (path/type/values/twoWay),
   `bind.sources(go)` (en yakın modülün kaynakları + biçim ipucu), `rpc.guide` `binding` bölümü. MCP köprüsü
   describe'tan türetir, değişiklik gerekmedi. [XmlToScene](../tools/XmlToScene/Converter.cs) eski `<Bind>` → `alan@bind`.
-- ERTELENEN: Button/Call (olay bağı), ListBinding `Exit` tetiği, örnek DailyBonusModule sahnesi (Faz 3).
+- ERTELENEN: Button/Call (olay bağı), örnek DailyBonusModule sahnesi (Faz 3).
+
+## LISTBINDING: KİMLİK TABANLI SATIR + `Exit` TETİĞİ (2026-12-07)
+- KARAR (kullanıcı): çıkan satırda layout **Exit bitince** kayar; Exit sürerken eleman geri gelirse **iptal + Enter**.
+- Eski indeks eşlemesi (`view[i]↔list[i]`, ortadan silinince SON görünüm gidiyordu) kimlik eşlemesine döndü:
+  slot = anahtar (`IListKey.ListKey`, yoksa referans). Sıra değişince görünüm **taşınır** (`SetSiblingIndex`),
+  yeniden bağlanmaz; hızlı yol O(çocuk) sıra kontrolü, yalnız bozulunca düzeltme. [Binding.List.cs](../engine/managed/Binding.List.cs).
+- Exit: görülmeyen Live slot → `Bindings.Fire(view,"Exit")`; **kabul eden klip yoksa anında Destroy** (geriye uyumlu),
+  varsa `Exiting`: model korunur, sibling konumu korunur, `ViewAt/ViewCount` dışı (`ExitingCount` ayrı). Her frame
+  `Bindings.IsTriggerActive(view,"Exit")` yoklanır; false → Destroy. Tek frame'lik Exit = poz → anında sayılır.
+  Play dışı / ListBinding yok olunca Exit beklenmez.
+- ANİM TEMAS NOKTASI (tek): `MovieClip._triggerLabel` (Trigger kurar; Goto/Frame set/EndSegment temizler),
+  `internal IsTriggerActive(label)`; `Trigger` bool, `Bindings.Fire` kabul sayısı döner. Anim Binding'i bilmez.
+- TUZAK: Exit segmentinde GotoAndPlay loop'u varsa satır hiç yok olmaz (tavan yok; tasarımcı hatası).
+- Test: [BindingTests.ListViews](../editor/BindingTests.cs) (112 PASS; exit'li liste idle alloc 0).
 
 ## MODÜL-BINDING (FAZ 1): `Binding` COMPONENT GİTTİ, `<alan>@bind` SIDECAR + `BindingContext` TABANLI MODÜL (2026-11-10)
 - KARAR: Unity-vari reflection/serbest metin `Binding` (Binds listesi, `$Global`, `ModelType`, sözlük modeli,

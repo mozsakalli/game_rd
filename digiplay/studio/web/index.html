@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Digiplay Studio — Web Inspector</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header>
+  <div><span class="brand">DIGIPLAY WEB STUDIO</span> <span id="projMeta" class="meta"></span></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span id="statusMsg" class="status"></span>
+    <button id="btnUndo" onclick="doUndo()" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="btnRedo" onclick="doRedo()" disabled title="Redo (Ctrl+Y)">↷ Redo</button>
+    <button id="btnRevertAll" onclick="revertAll()" disabled>Revert All</button>
+    <button id="btnSaveAll" class="primary" onclick="saveAll()" disabled title="Save All (Ctrl+S)">Save All</button>
+    <button onclick="doReload()">Reload</button>
+  </div>
+</header>
+<main>
+  <section class="pane-left">
+    <div class="pane-hdr"><span>Hierarchy</span><span id="vpMeta"></span></div>
+    <div id="tree" class="tree"></div>
+    <div class="html-bar">
+      <button id="btnUp" onclick="htmlAct('up')" title="Move element up in .html">▲ Up</button>
+      <button id="btnDown" onclick="htmlAct('down')" title="Move element down in .html">▼ Down</button>
+      <button id="btnDup" onclick="htmlAct('duplicate')" title="Duplicate element in .html">Duplicate</button>
+      <button id="btnDel" class="danger" onclick="htmlAct('delete')" title="Delete element from .html">Delete</button>
+    </div>
+  </section>
+  <section class="pane-right" id="inspector">
+    <div class="card" style="color:var(--muted)">Select an element in Hierarchy or press <b>F1</b> in Digiplay Studio and click on the game canvas.</div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
