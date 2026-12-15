@@ -8,6 +8,14 @@ public sealed class GinLoginScene : Scene
 {
     public readonly BoardClient Client;
     public readonly LoginFlow Flow;
+    public GinLoginScene(BoardClient client)
+    {
+        Client = client;
+        Flow = new LoginFlow(client, LobbyScreen.GameId);
+    }
+    /*
+    public readonly BoardClient Client;
+    public readonly LoginFlow Flow;
     public LoginScreen Screen;
     bool _handedOff;
 
@@ -40,4 +48,5 @@ public sealed class GinLoginScene : Scene
         if (!_handedOff)
             Client?.Dispose();
     }
+}*/
 }

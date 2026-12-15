@@ -1,0 +1,29 @@
+/* 101 Okey Extra gorsel temasi — ortak Digiplay.Board diyaloglari (Prompt, Conflict, Toast) */
+.dp-modal-backdrop {
+  background: rgba(6, 14, 28, 0.78);
+}
+
+.dp-modal-card {
+  background: linear-gradient(#173764, #0b1c36);
+  border: 2px solid #e5b74a;
+  border-radius: 22px;
+}
+
+.dp-account-card {
+  background: rgba(8, 22, 44, 0.78);
+  border: 2px solid #2e5d9e;
+}
+
+.dp-account-target {
+  border: 2px solid #f0c351;
+}
+
+.dp-btn-primary {
+  background: linear-gradient(#34b856, #1b7f36);
+  border: 2px solid #74e08e;
+}
+
+.dp-btn-secondary {
+  background: linear-gradient(#274b82, #172f54);
+  border: 2px solid #4e7bc0;
+}

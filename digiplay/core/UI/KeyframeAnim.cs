@@ -10,7 +10,8 @@ public enum KeyframeMask : byte
     None = 0,
     Opacity = 1 << 0,
     Scale = 1 << 1,
-    Rotation = 1 << 2
+    Rotation = 1 << 2,
+    Translate = 1 << 3
 }
 
 public readonly struct KeyframeStop
@@ -20,8 +21,11 @@ public readonly struct KeyframeStop
     public readonly float Opacity;
     public readonly float ScaleX, ScaleY;
     public readonly float Rotation;
+    public readonly float TranslateX, TranslateY;
+    public readonly float TranslateXPct, TranslateYPct;
 
-    public KeyframeStop(float offset, KeyframeMask mask, float opacity = 1f, float scaleX = 1f, float scaleY = 1f, float rotation = 0f)
+    public KeyframeStop(float offset, KeyframeMask mask, float opacity = 1f, float scaleX = 1f, float scaleY = 1f, float rotation = 0f,
+        float translateX = 0f, float translateY = 0f, float translateXPct = 0f, float translateYPct = 0f)
     {
         Offset = offset;
         Mask = mask;
@@ -29,6 +33,10 @@ public readonly struct KeyframeStop
         ScaleX = scaleX;
         ScaleY = scaleY;
         Rotation = rotation;
+        TranslateX = translateX;
+        TranslateY = translateY;
+        TranslateXPct = translateXPct;
+        TranslateYPct = translateYPct;
     }
 }
 
@@ -53,24 +61,30 @@ public sealed class KeyframePlayer
 
     public KeyframeClip Clip;
     public float Duration;
+    public float Delay;
     public Ease Ease = Ease.OutCubic;
     public bool Loop;
     public bool Alternate;
 
     float _elapsed;
     bool _playing;
+    bool _primed;
+    bool _basePosCaptured;
+    Vec2 _basePos;
 
     public bool IsPlaying => _playing;
-    public float NormalizedTime => Duration > 0f ? Math.Clamp(_elapsed / Duration, 0f, 1f) : 1f;
+    public float NormalizedTime => Duration > 0f ? Math.Clamp((_elapsed - Delay) / Duration, 0f, 1f) : 1f;
 
-    public void Play(KeyframeClip clip, float duration, Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false)
+    public void Play(KeyframeClip clip, float duration, Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f)
     {
         Clip = clip;
         Duration = duration > 0f ? duration : 0.001f;
+        Delay = delay > 0f ? delay : 0f;
         Ease = ease;
         Loop = loop;
         Alternate = alternate;
         _elapsed = 0f;
+        _primed = false;
         _playing = clip != null && clip.Stops.Length > 0;
     }
 
@@ -79,6 +93,7 @@ public sealed class KeyframePlayer
         if (Clip == null || Clip.Stops.Length == 0)
             return;
         _elapsed = 0f;
+        _primed = false;
         _playing = true;
     }
 
@@ -87,9 +102,28 @@ public sealed class KeyframePlayer
         if (!_playing || Clip == null || Clip.Stops.Length == 0 || target == null || target._destroyed)
             return;
         if (!Paused && dt > 0f)
-            _elapsed += dt * TimeScale;
+        {
+            if (!_primed)
+            {
+                // Ilk gercek kare: sahne/diyalog yukleme dt'si animasyonun basini yutmasin;
+                // once t=0 ekrana cizilsin, zaman bir sonraki kareden aksin.
+                _primed = true;
+            }
+            else
+            {
+                float stepDt = dt > (1f / 30f) ? (1f / 30f) : dt;
+                _elapsed += stepDt * TimeScale;
+            }
+        }
 
-        float cycle = _elapsed / Duration;
+        float activeElapsed = _elapsed - Delay;
+        if (activeElapsed <= 0f)
+        {
+            Apply(target, Clip.Stops, 0f, Ease);
+            return;
+        }
+
+        float cycle = activeElapsed / Duration;
         float t;
         if (Loop)
         {
@@ -117,11 +151,10 @@ public sealed class KeyframePlayer
             }
         }
 
-        float e = Easing.Evaluate(Ease, Math.Clamp(t, 0f, 1f));
-        Apply(target, Clip.Stops, e);
+        Apply(target, Clip.Stops, Math.Clamp(t, 0f, 1f), Ease);
     }
 
-    static void Apply(Node target, KeyframeStop[] stops, float t)
+    void Apply(Node target, KeyframeStop[] stops, float t, Ease ease)
     {
         if (stops.Length == 1)
         {
@@ -146,7 +179,9 @@ public sealed class KeyframePlayer
         ref readonly var a = ref stops[lo];
         ref readonly var b = ref stops[hi];
         float span = b.Offset - a.Offset;
-        float u = span > 1e-6f ? Math.Clamp((t - a.Offset) / span, 0f, 1f) : 1f;
+        float rawU = span > 1e-6f ? Math.Clamp((t - a.Offset) / span, 0f, 1f) : 1f;
+        // Standart CSS: timing-function iki stop arasina uygulanir; Scale/Rotation overshoot clamp edilmez.
+        float u = Easing.Evaluate(ease, rawU);
         var mask = a.Mask | b.Mask;
         if ((mask & KeyframeMask.Opacity) != 0)
             target.Alpha = a.Opacity + (b.Opacity - a.Opacity) * u;
@@ -157,12 +192,39 @@ public sealed class KeyframePlayer
         }
         if ((mask & KeyframeMask.Rotation) != 0)
             target.Rotation = a.Rotation + (b.Rotation - a.Rotation) * u;
+        if ((mask & KeyframeMask.Translate) != 0)
+        {
+            float tx = a.TranslateX + (b.TranslateX - a.TranslateX) * u;
+            float ty = a.TranslateY + (b.TranslateY - a.TranslateY) * u;
+            float txp = a.TranslateXPct + (b.TranslateXPct - a.TranslateXPct) * u;
+            float typ = a.TranslateYPct + (b.TranslateYPct - a.TranslateYPct) * u;
+            ApplyTranslate(target, tx, ty, txp, typ);
+        }
     }
 
-    static void WriteStop(Node target, in KeyframeStop s)
+    void WriteStop(Node target, in KeyframeStop s)
     {
         if ((s.Mask & KeyframeMask.Opacity) != 0) target.Alpha = s.Opacity;
         if ((s.Mask & KeyframeMask.Scale) != 0) { target.ScaleX = s.ScaleX; target.ScaleY = s.ScaleY; }
         if ((s.Mask & KeyframeMask.Rotation) != 0) target.Rotation = s.Rotation;
+        if ((s.Mask & KeyframeMask.Translate) != 0)
+            ApplyTranslate(target, s.TranslateX, s.TranslateY, s.TranslateXPct, s.TranslateYPct);
+    }
+
+    void ApplyTranslate(Node target, float tx, float ty, float txPct, float tyPct)
+    {
+        if (target is LayoutBox lb)
+        {
+            if (!_basePosCaptured) { _basePos = lb.AnchoredPos; _basePosCaptured = true; }
+            float w = lb.Width > 1f ? lb.Width : 100f;
+            float h = lb.Height > 1f ? lb.Height : 64f;
+            lb.AnchoredPos = new Vec2(_basePos.x + tx + txPct * w, _basePos.y + ty + tyPct * h);
+        }
+        else
+        {
+            if (!_basePosCaptured) { _basePos = new Vec2(target.X, target.Y); _basePosCaptured = true; }
+            target.X = _basePos.x + tx + txPct * target.Width;
+            target.Y = _basePos.y + ty + tyPct * target.Height;
+        }
     }
 }

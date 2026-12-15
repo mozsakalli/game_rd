@@ -29,6 +29,7 @@ public sealed class PointerEvent
     public Vec2 screenPos;       // guncel konum (mantiksal piksel)
     public Vec2 screenTotal;     // down'dan beri toplam (piksel)
     public bool dragged;         // esik asildi mi (up'ta drag/click ayrimi)
+    public bool dragConsumed;    // OnDragStart'ta bir ScrollBox/draggable e.Use() ile suruklemeyi devraldi mi
 
     internal PointerInput _owner;
     internal bool _used;
@@ -77,13 +78,14 @@ public sealed class PointerInput
     readonly Stage _stage;
     readonly PointerEvent _ev = new();
 
-    bool _pressed, _dragged;
+    bool _pressed, _dragged, _dragConsumed;
     Node _captured;
     Vec2 _downScreen, _curScreen;
     Vec3 _downWorld;
     float _planeZ;
 
-    public float DragThreshold = 6f;
+    // Mantiksal nokta (dp/pt) cinsinden dokunma esigi: 1x/2x/3x HiDPI ekranlarda ayni fiziksel mesafe (~2.2mm).
+    public float DragThreshold = 14f;
 
     // Son jest teshisi (AI RPC / debug). Alloc'suz; Up'ta temizlenmez.
     public Node LastDownTarget;
@@ -119,6 +121,8 @@ public sealed class PointerInput
         _ev.target = _captured;
         _ev.hit = hit;
         _ev.dragged = false;
+        _ev.dragConsumed = false;
+        _dragConsumed = false;
         SyncEvent();
         Bubble(EvDown);
     }
@@ -137,6 +141,8 @@ public sealed class PointerInput
             _dragged = true;
             _ev.dragged = true;
             Bubble(EvDragStart);
+            _dragConsumed = _ev._used;
+            _ev.dragConsumed = _dragConsumed;
         }
         Bubble(EvDrag);
     }
@@ -148,13 +154,23 @@ public sealed class PointerInput
         _curScreen = new Vec2(x, y);
         SyncEvent();
         Bubble(EvUp);
-        if (!_dragged)
+        // Gercek bir surukleme/scroll devralmadiysa ve parmak hala dugumun icindeyse (veya esik asilmadiysa) click at.
+        if (!_dragConsumed && (!_dragged || IsOver(_captured, x, y)))
             Bubble(EvClick);
 
         _pressed = false;
         _dragged = false;
+        _dragConsumed = false;
         _captured = null;
         _ev.ClearRefs();
+    }
+
+    public bool IsOver(Node node, float sx, float sy)
+    {
+        if (node == null || node._destroyed || !node.Visible)
+            return false;
+        var ray = ScreenPointToRay(sx, sy);
+        return node.HitTest(in ray, out _, out _);
     }
 
     void SyncEvent()
@@ -191,13 +207,6 @@ public sealed class PointerInput
         return ray.At(t) - _downWorld;
     }
 
-    static bool IsUnderOverlay(Node node, Node overlayLayer)
-    {
-        for (var n = node; n != null; n = n.Parent)
-            if (ReferenceEquals(n, overlayLayer)) return true;
-        return false;
-    }
-
     bool TryMapToGameViewport(float sx, float sy, out float gx, out float gy)
     {
         if (_stage.HasGameViewport && _stage.GameRectW > 0f && _stage.GameRectH > 0f)
@@ -212,16 +221,13 @@ public sealed class PointerInput
         return true;
     }
 
-    // Cizimle AYNI karar: en yakin mesafe; esit mesafede (2D ayni duzlem) buyuk
-    // _effectiveOrder, esitse gec cizilen (_paintOrder) kazanir. Gorunmez tiklanmaz.
     bool Pick(float sx, float sy, out RayHit best)
     {
         best = default;
+        if (!TryMapToGameViewport(sx, sy, out float gx, out float gy))
+            return false;
         var list = _stage.ResolveDrawList();
-        bool split = _stage.SeparateOverlayCamera;
-        var overlayRay = new Ray { Origin = new Vec3(sx, sy, -16384f), Dir = new Vec3(0f, 0f, 1f) };
-        bool inGame = TryMapToGameViewport(sx, sy, out float gx, out float gy);
-        var gameRay = ScreenPointToRay(gx, gy);
+        var ray = ScreenPointToRay(gx, gy);
 
         bool found = false;
         int bestOrder = 0, bestPaint = 0;
@@ -236,10 +242,6 @@ public sealed class PointerInput
                 continue;
             if (!n.BlocksRaycast && !HasHandlerInChain(n))
                 continue;
-            bool isOv = split && IsUnderOverlay(n, _stage.OverlayLayer);
-            if (!isOv && !inGame)
-                continue;
-            ref readonly var ray = ref (isOv ? ref overlayRay : ref gameRay);
             if (!n.HitTest(in ray, out float dist, out var point))
                 continue;
 

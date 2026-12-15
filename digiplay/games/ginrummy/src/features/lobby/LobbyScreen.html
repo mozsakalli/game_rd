@@ -1,19 +1,186 @@
-<div id="root" class="lobby-root">
+<div id="root">
+  <img src="../../shared/sprites/UI_Bg_glow.png"
+    style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0.25; background-size: cover;" />
+
+  <!-- UST BAR: Watch&Collect | Coins | GET COINS | Gems | Settings -->
   <div class="top-bar">
-    <span class="brand">GIN RUMMY EXTRA</span>
-    <span class="badge">{StatusText}</span>
-    <span class="chip">{PlayerSummary}</span>
+    <div class="tap" onclick="OnWatchAd"
+      style="display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 4px 12px; background: rgba(24, 6, 46, 0.72); border: 1px solid #f0c351; border-radius: 14px;">
+      <img src="./sprites/Watch_Collect_Icon.png" style="width: 44px; height: 40px; background-size: contain;" />
+      <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px;">
+        <span data-loc="lobby.watch_win" style="font-family: primary; font-size: 14px; color: #7ce4ff;">WATCH &amp; COLLECT</span>
+        <span data-loc="lobby.ready"
+          style="padding: 1px 8px; background: linear-gradient(#f5c542, #c98910); border-radius: 6px; font-family: bold; font-size: 11px; color: #1b0a2e;">READY</span>
+      </div>
+    </div>
+
+    <div class="currency-pill tap" onclick="OnOpenShop">
+      <img src="./sprites/ico_coin.png" style="width: 30px; height: 30px; background-size: contain;" />
+      <span style="font-family: primary; font-size: 22px; color: #ffffff; min-width: 96px;">{CoinsText}</span>
+    </div>
+
+    <div class="tap" onclick="OnOpenShop"
+      style="width: 264px; height: 68px; display: flex; align-items: center; justify-content: center; filter: shine(0.32, 0.22, 6.0, 0.35);">
+      <img src="./sprites/btn_get_coins.png" style="position: absolute; left: 0; top: 0; width: 264px; height: 68px; background-size: contain;" />
+      <span data-loc="lobby.get_coins" style="font-family: primary; font-size: 28px; color: #0a2912;">GET COINS</span>
+    </div>
+
+    <div class="currency-pill tap" onclick="OnOpenShop">
+      <img src="./sprites/ico_gem.png" style="width: 26px; height: 30px; background-size: contain;" />
+      <span style="font-family: primary; font-size: 22px; color: #ffffff; min-width: 48px;">{GemsText}</span>
+      <img src="./sprites/ico_add_gem.png" style="width: 28px; height: 28px; background-size: contain;" />
+    </div>
+
+    <div class="tap" onclick="OnOpenSettings"
+      style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: rgba(24, 6, 46, 0.78); border: 2px solid rgba(255, 255, 255, 0.3); border-radius: 24px;">
+      <img src="./sprites/ico_settings.png" style="width: 26px; height: 26px; background-size: contain;" />
+    </div>
   </div>
 
-  <div class="body">
-    <div class="card">
-      <span class="card-title">LIVE SERVER</span>
-      <span class="line">{ServerText}</span>
-      <span class="line">{ConfigText}</span>
-      <span class="line">{TableText}</span>
-      <div class="actions">
-        <button id="refreshBtn" class="btn-secondary" data-loc="lobby.tables" onclick="OnRefreshTables">TABLES</button>
-        <button id="playBtn" class="btn-primary" data-loc="lobby.play" onclick="OnPlayNow">PLAY NOW</button>
+  <!-- ORTA 5 SUTUN: Profil+Leaderboard+Missions | Classic PlayNow | Lobbies | Private | FreeCoins Invite -->
+  <div style="flex: 1; display: flex; flex-direction: row; align-items: stretch; width: 100%;">
+    <!-- 1) Sol Profil + Leaderboard + Missions -->
+    <div style="width: 216px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 14px 16px; background: linear-gradient(rgba(96, 12, 92, 0.38), rgba(20, 4, 38, 0.45));">
+      <div class="tap" onclick="OnOpenProfile"
+        style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
+        <div style="width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; background: linear-gradient(#422666, #1f1036); border: 3px solid #c9b5ff; border-radius: 52px;">
+          <span style="font-family: primary; font-size: 38px; color: #ffffff;">{LevelText}</span>
+        </div>
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 6px; margin-top: -14px; padding: 2px 10px; background: rgba(12, 4, 24, 0.9); border: 2px solid #59f08a; border-radius: 12px;">
+          <div style="width: 86px; height: 12px; background: rgba(255, 255, 255, 0.16); border-radius: 6px; overflow: hidden;">
+            <div id="XpFill" style="width: 54px; height: 12px; background: linear-gradient(to right, #34e065, #a4ff4d); border-radius: 6px;"></div>
+          </div>
+          <span style="font-family: bold; font-size: 14px; color: #ffffff;">{LevelText}</span>
+        </div>
+        <span style="font-family: bold; font-size: 20px; color: #ffffff;">{Nick}</span>
+      </div>
+
+      <div class="tap" onclick="OnOpenLeaderboard"
+        style="width: 184px; height: 54px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(#e0389c, #9c1568); border: 2px solid #ff8ad0; border-radius: 12px;">
+        <img src="./sprites/Mini_Trophy.png" style="width: 24px; height: 24px; background-size: contain;" />
+        <span data-loc="lobby.leaderboard" style="font-family: primary; font-size: 20px; color: #ffffff;">LEADERBOARD</span>
+      </div>
+
+      <div class="tap" onclick="OnOpenMissions"
+        style="width: 184px; height: 78px; display: flex; align-items: center; justify-content: center; background: linear-gradient(#ff4d2e, #c92014); border: 2px solid #ff977a; border-radius: 12px;">
+        <span data-loc="lobby.missions" style="font-family: primary; font-size: 28px; color: #ffffff;">MISSIONS</span>
+        <div class="badge" hidden="{!HasMissionsBadge}">
+          <span class="badge-txt">{MissionsBadgeText}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2) CLASSIC GAME / PLAY NOW -->
+    <div class="panel-col" style="width: 236px; background: linear-gradient(#133820, #07190e);">
+      <span data-loc="lobby.classic_game" style="font-family: primary; font-size: 24px; color: #ffffff;">CLASSIC GAME</span>
+
+      <img src="./sprites/card_classic_logo.png" style="width: 204px; height: 164px; background-size: contain;" />
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%;">
+        <div class="tap" onclick="OnPlayNow"
+          style="width: 196px; height: 104px; display: flex; align-items: center; justify-content: center; background: linear-gradient(#42e64b, #149e26); border: 3px solid #9eff9e; border-radius: 16px; box-shadow: 0 10px 24px rgba(20, 180, 40, 0.45); filter: shine(0.35, 0.22, 6.5, 0.35);">
+          <span data-loc="lobby.play" style="font-family: primary; font-size: 32px; color: #ffffff; text-align: center;">PLAY NOW</span>
+        </div>
+        <span style="font-family: bold; font-size: 16px; color: rgba(255, 255, 255, 0.9);">{OnlinePlayersLabel}</span>
+      </div>
+    </div>
+
+    <!-- 3) LOBBIES (Gercek Definitions.Events("lobby") Aktif Oda Karti) -->
+    <div class="panel-col" style="flex: 1; background: linear-gradient(#154526, #081e10);">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-family: regular; font-size: 13px; color: rgba(255, 255, 255, 0.8);">{ActiveLobbyDesc}</span>
+        <span style="font-family: primary; font-size: 40px; color: #ffffff;">{ActiveLobbyTitle}</span>
+      </div>
+
+      <div style="display: flex; flex-direction: row; align-items: center; gap: 18px;">
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 6px;">
+          <img src="./sprites/Mini_Level_Star.png" style="width: 28px; height: 28px; background-size: contain;" />
+          <span style="font-family: primary; font-size: 22px; color: #ffd659;">1X</span>
+        </div>
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 6px;">
+          <img src="./sprites/Mini_Trophy.png" style="width: 28px; height: 28px; background-size: contain;" />
+          <span style="font-family: primary; font-size: 22px; color: #ffd659;">1X</span>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%;">
+        <div class="tap" onclick="OnPlayActiveLobby"
+          style="width: 268px; height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: linear-gradient(rgba(16, 10, 28, 0.88), rgba(26, 16, 44, 0.92)); border: 2px solid #59f08a; border-radius: 14px;">
+          <span style="font-family: primary; font-size: 32px; color: #ffffff;">PLAY</span>
+          <div style="display: flex; flex-direction: row; align-items: center; gap: 6px;">
+            <img src="./sprites/ico_coin.png" style="width: 18px; height: 18px; background-size: contain;" />
+            <span style="font-family: bold; font-size: 18px; color: #ffd659;">{ActiveLobbyEntryText}</span>
+            <span hidden="{!ActiveLobbyLocked}" style="font-family: bold; font-size: 14px; color: #ff7a96;">{ActiveLobbyLockText}</span>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 16px;">
+          <button class="tap" onclick="OnPrevLobby"
+            style="width: 38px; height: 32px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; font-family: bold; font-size: 18px; color: #ffffff;">&lt;</button>
+          <span style="font-family: regular; font-size: 13px; color: rgba(255, 255, 255, 0.78);">{LobbyPageText}</span>
+          <button class="tap" onclick="OnNextLobby"
+            style="width: 38px; height: 32px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; font-family: bold; font-size: 18px; color: #ffffff;">&gt;</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4) PRIVATE -->
+    <div class="panel-col" style="width: 224px; background: #07173b;">
+      <img src="./sprites/card_bg_blue.png" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: cover;" />
+      <span data-loc="lobby.private" style="font-family: primary; font-size: 34px; color: #ffffff;">Private</span>
+
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%;">
+        <button class="tap" onclick="OnJoinTable0" data-loc="lobby.join"
+          style="width: 192px; height: 56px; background: linear-gradient(#2663e0, #123c9e); border: 2px solid #74a8ff; border-radius: 12px; font-family: primary; font-size: 24px; color: #ffffff;">
+          JOIN
+        </button>
+        <button class="tap" onclick="OnCreateTable" data-loc="lobby.new_table"
+          style="width: 192px; height: 84px; background: linear-gradient(#1f56d1, #0f3287); border: 2px solid #74a8ff; border-radius: 12px; font-family: primary; font-size: 26px; color: #ffffff;">
+          NEW TABLE
+        </button>
+      </div>
+    </div>
+
+    <!-- 5) FREE COINS / INVITE -->
+    <div class="panel-col" style="width: 192px; background: linear-gradient(#2c0b4a, #120422); padding-bottom: 0;">
+      <span data-loc="lobby.free_coins" style="font-family: primary; font-size: 26px; color: #ffffff; text-align: center;">FREE COINS</span>
+      <img src="./sprites/Lobby_Invite_Girl.png" style="width: 176px; height: 220px; background-size: contain;" />
+      <button class="tap" onclick="OnInviteFriends" data-loc="lobby.invite"
+        style="width: 164px; height: 68px; margin-top: -36px; background: linear-gradient(#7c1de0, #4b0d96); border: 2px solid #d48cff; border-radius: 14px; font-family: primary; font-size: 28px; color: #ffffff; z-index: 10;">
+        INVITE
+      </button>
+      <img src="./sprites/Lobby_Invite_Coins.png" style="width: 192px; height: 74px; background-size: cover;" />
+    </div>
+  </div>
+
+  <!-- ALT BAR: Friends | HowToPlay | Inbox   ---   DailyBonus | FreeCoins -->
+  <div class="bottom-bar">
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 18px;">
+      <div class="nav-btn tap" onclick="OnOpenFriends">
+        <img src="./sprites/ico_friends.png" style="width: 40px; height: 30px; background-size: contain;" />
+        <span class="nav-lbl" data-loc="lobby.friends">FRIENDS</span>
+        <div class="badge" hidden="{!HasFriendsBadge}"><span class="badge-txt">{FriendsBadgeText}</span></div>
+      </div>
+      <div class="nav-btn tap" onclick="OnOpenHowToPlay">
+        <img src="./sprites/ico_howtoplay.png" style="width: 40px; height: 30px; background-size: contain;" />
+        <span class="nav-lbl" data-loc="lobby.how_to_play">HOW TO PLAY</span>
+      </div>
+      <div class="nav-btn tap" onclick="OnOpenInbox">
+        <img src="./sprites/ico_inbox.png" style="width: 36px; height: 28px; background-size: contain;" />
+        <span class="nav-lbl" data-loc="lobby.inbox">INBOX</span>
+        <div class="badge" hidden="{!HasInboxBadge}"><span class="badge-txt">{InboxBadgeText}</span></div>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 18px;">
+      <div class="nav-btn tap" onclick="OnOpenDailyBonus">
+        <img src="./sprites/ico_daily.png" style="width: 32px; height: 32px; background-size: contain;" />
+        <span class="nav-lbl" data-loc="lobby.daily">DAILY BONUS</span>
+        <div class="badge" hidden="{!DailyBonusReady}"><span class="badge-txt">1</span></div>
+      </div>
+      <div class="nav-btn tap" onclick="OnWatchAd">
+        <img src="./sprites/ico_video.png" style="width: 36px; height: 28px; background-size: contain;" />
+        <span class="nav-lbl" data-loc="lobby.free_coins">FREE COINS</span>
       </div>
     </div>
   </div>

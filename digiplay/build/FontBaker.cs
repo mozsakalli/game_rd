@@ -27,13 +27,13 @@ public static unsafe class FontBaker
         public int GlyphCount;
     }
 
-    public static Result Bake(string ttfPath, string assetKey, float sdfSize = 32f, string charset = DefaultCharset)
+    public static Result Bake(string ttfPath, string assetKey, float sdfSize = 32f, string charset = DefaultCharset, IEnumerable<int> extraCodepoints = null)
     {
         if (!File.Exists(ttfPath))
             throw new FileNotFoundException("Font file not found", ttfPath);
 
         sdfSize = Math.Clamp(sdfSize, 8f, 128f);
-        var codepoints = ParseCharset(charset);
+        var codepoints = ParseCharset(charset, extraCodepoints);
         byte[] ttf = File.ReadAllBytes(ttfPath);
 
         IntPtr font, msdf;
@@ -241,9 +241,12 @@ public static unsafe class FontBaker
         inkR = xoff + maxX + 1;
     }
 
-    public static List<int> ParseCharset(string spec)
+    public static List<int> ParseCharset(string spec, IEnumerable<int> extraCodepoints = null)
     {
         var set = new SortedSet<int> { ' ', '?' };
+        if (extraCodepoints != null)
+            foreach (int cp in extraCodepoints)
+                if (cp >= 32) set.Add(cp);
         if (string.IsNullOrWhiteSpace(spec))
             return new List<int>(set);
 

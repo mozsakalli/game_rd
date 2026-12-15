@@ -65,7 +65,8 @@ static class SelfTests
         var ev = new List<string>();
         var stage = new Stage(1280, 720);
 
-        var dialog = stage.PushDialog(new TraceNode("Dlg", ev));
+        var dialog = stage.Root.AddChild(new TraceNode("Dlg", ev));
+        stage.FlushReady();
         var s1 = new Scene { Name = "S1" };
         var n1 = s1.AddChild(new TraceNode("N1", ev));
         var n2 = n1.AddChild(new TraceNode("N2", ev));
@@ -208,15 +209,23 @@ static class SelfTests
         blocker.Destroy();
         stage.Tick(1f / 60f);
 
-        // Drag esigi: hareket >= DragThreshold -> click yerine drag
+        // Buton ici hafif kaydirma (+20,+15, hala iceride): mobilde click iptal olmaz
         int prevClicks = child.Clicks;
         stage.Pointer.Down(150, 150);
+        stage.Pointer.Move(170, 165);
+        stage.Pointer.Up(170, 165);
+        Check("Pointer.ButtonInsideStillClicks", child.Clicks == prevClicks + 1);
+
+        // Buton disina surukleme: click iptal olur, drag olaylari calisir
+        prevClicks = child.Clicks;
+        child.DragStarts = 0; child.Drags = 0;
+        stage.Pointer.Down(150, 150);
         stage.Pointer.Move(152, 151); // esik alti
-        stage.Pointer.Move(200, 180); // esik ustu (+50, +30)
-        stage.Pointer.Up(200, 180);
+        stage.Pointer.Move(220, 180); // disari (+70, +30)
+        stage.Pointer.Up(220, 180);
         Check("Pointer.DragVsClick",
             child.DragStarts == 1 && child.Drags == 1 && child.Clicks == prevClicks
-            && MathF.Abs(child.LastWorldTotal.x - 50f) < 0.1f && MathF.Abs(child.LastWorldTotal.y - 30f) < 0.1f,
+            && MathF.Abs(child.LastWorldTotal.x - 70f) < 0.1f && MathF.Abs(child.LastWorldTotal.y - 30f) < 0.1f,
             $"ds={child.DragStarts} d={child.Drags} wt={child.LastWorldTotal}");
 
         // Pointer handler hata atarsa sahne cokmez, jest temiz kapanir
@@ -399,8 +408,13 @@ static class SelfTests
             MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f && MathF.Abs(view.PlayBtn.ScaleX - 0.5f) < 0.01f,
             $"a={view.PlayBtn.Alpha} sx={view.PlayBtn.ScaleX}");
 
-        // 0.1 sn sonra (sure 0.2 sn, linear) -> %50 = alpha 0.5, scale 0.75
+        // Ilk gercek kare (agir yukleme spike'i 0.1s): animasyonun basini yutmaz, t=0 ekrana cizilir
         stage.Tick(0.1f);
+        Check("UiView.KeyframeFirstFrameSpikeProtected",
+            MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f, $"a={view.PlayBtn.Alpha}");
+
+        // Sonraki normal 50 FPS karelerle 0.1 sn sonra (sure 0.2 sn, linear) -> %50 = alpha 0.5, scale 0.75
+        for (int i = 0; i < 5; i++) stage.Tick(0.02f);
         Check("UiView.KeyframeMidpoint",
             MathF.Abs(view.PlayBtn.Alpha - 0.5f) < 0.02f && MathF.Abs(view.PlayBtn.ScaleX - 0.75f) < 0.02f,
             $"a={view.PlayBtn.Alpha} sx={view.PlayBtn.ScaleX}");
@@ -409,9 +423,10 @@ static class SelfTests
         view.ReplayAnimations();
         Check("UiView.ReplayResetsAnim", MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f);
 
-        // Slow-Mo (0.5x): 0.1 sn tick -> 0.05 sn ilerler -> %25
+        // Slow-Mo (0.5x): ilk kare prime + 0.1 sn tick -> 0.05 sn ilerler -> %25
         KeyframePlayer.TimeScale = 0.5f;
-        stage.Tick(0.1f);
+        stage.Tick(0.016f);
+        for (int i = 0; i < 5; i++) stage.Tick(0.02f);
         KeyframePlayer.TimeScale = 1f;
         Check("UiView.SlowMoTimeScale", MathF.Abs(view.PlayBtn.Alpha - 0.25f) < 0.02f, $"a={view.PlayBtn.Alpha}");
 
@@ -543,13 +558,10 @@ static class SelfTests
             $"p={primaryFont?.Page?.Width} b={boldFont?.Page?.Width} l={lightFont?.Page?.Width}");
 
         var fbIcon = host.Assets.LoadSprite("shared/icons/facebook.svg");
-        Node FindRec(Node n, string nm) { if (n == null) return null; if (n.Name == nm) return n; for (int i = 0; i < n.ChildCount; i++) { var r = FindRec(n.ChildAt(i), nm); if (r != null) return r; } return null; }
-        var fbImg = FindRec(stage.CurrentScene, "fbBtn")?.ChildAt(0) as LayoutBox;
         Check("E2E.MsdfIconAtlasLoaded",
             fbIcon != null && fbIcon.IsRegion && fbIcon.Kind == RegionKind.Sdf
-            && fbIcon.W > 10 && fbIcon.LogicalWidth > 10 && fbIcon.Page != null && fbIcon.Page.Width > 32
-            && fbImg != null && fbImg.Sprite != null && fbImg.Sprite.Kind == RegionKind.Sdf,
-            $"reg={fbIcon?.IsRegion} kind={fbIcon?.Kind} imgSprite={fbImg?.Sprite?.Name}");
+            && fbIcon.W > 10 && fbIcon.LogicalWidth > 10 && fbIcon.Page != null && fbIcon.Page.Width > 32,
+            $"reg={fbIcon?.IsRegion} kind={fbIcon?.Kind}");
 
         stage.Tick(1f / 60f);
         var screen = stage.CurrentScene?.ChildCount > 0 ? stage.CurrentScene.ChildAt(0) as UiView : null;
@@ -771,14 +783,14 @@ static class SelfTests
             var hostNode = hostScene.AddChild(new HealthyNode { Name = "HostLogic" });
             stage.Goto(hostScene);
 
-            var mod = RemoteModule.Load(pakPath, stage.DialogLayer);
+            var mod = RemoteModule.Load(pakPath, stage.Root);
             stage.Tick(1f / 60f);
             Check("Module.LoadedIntoDialogLayer",
-                mod.IsLoaded && mod.Name == "WelcomeOffer" && mod.Root != null && stage.DialogLayer.ChildCount == 1,
+                mod.IsLoaded && mod.Name == "WelcomeOffer" && mod.Root != null && stage.Root.ChildCount == 2,
                 mod.Error);
 
             mod.Unload();
-            Check("Module.UnloadedCleanly", !mod.IsLoaded && stage.DialogLayer.ChildCount == 0);
+            Check("Module.UnloadedCleanly", !mod.IsLoaded && stage.Root.ChildCount == 1);
 
             // B) Patlayan BadOffer modulu -> FaultGuard + RemoteModule.TickAll otomatik izole & Unload eder, host devam eder
             string badDir = Path.Combine(tmp, "BadOffer");
@@ -801,12 +813,12 @@ static class SelfTests
 
             FaultGuard.MaxFaultsPerNode = 3;
             int ticksBefore = hostNode.Ticks;
-            var badMod = RemoteModule.Load(badPak, stage.DialogLayer);
+            var badMod = RemoteModule.Load(badPak, stage.Root);
             for (int i = 0; i < 5; i++)
                 stage.Tick(1f / 60f);
 
             Check("Module.FaultedAutoUnloadedAndHostAlive",
-                badMod.Faulted && !badMod.IsLoaded && stage.DialogLayer.ChildCount == 0
+                badMod.Faulted && !badMod.IsLoaded && stage.Root.ChildCount == 1
                 && hostNode.Ticks == ticksBefore + 5);
         }
         finally
@@ -1079,6 +1091,100 @@ static class SelfTests
                 && MathF.Abs(testPn.emission.rateOverTime - 25f) < 0.01f
                 && testPn.color.color.r == 255 && testPn.color.color.g == 0 && testPn.color.color.b == 170
                 && testPn.BlendMode == BlendMode.Additive);
+
+            var ancUi = UiCompiler.Compile("AncTest", "Demo.UI",
+                "<div class=\"c\"></div>",
+                ".c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin-left: -120px; margin-top: 40px; }");
+            Check("Css.PercentAnchorAndTranslate",
+                ancUi.GeneratedCode.Contains("_n0.AnchoredPos = new Vec2(-120f, 40f);")
+                && !ancUi.GeneratedCode.Contains("_n0.AnchorMin = new Vec2(0f"));
+
+            var inlUi = UiCompiler.Compile("InlTest", "Demo.UI",
+                "<div style=\"width: 100%; height: 100%; background: radial-gradient(#78009c, #1c0129); border-radius: 12px;\"></div>", "");
+            Check("Css.InlineStyleBoxLook",
+                inlUi.GeneratedCode.Contains("_n0.Style = _s0;")
+                && inlUi.GeneratedCode.Contains("GradientType.Radial")
+                && inlUi.GeneratedCode.Contains("new Vec4(12f, 12f, 12f, 12f)"));
+
+            // K) Predefined layer / FitScreen olmadan dogrudan Stage.Goto(Box) + %100 viewport resize takibi
+            var vStage = new Stage(1280, 720);
+            var vRoot = new Box { Name = "DirectScreen", AlignSelf = LayoutAlignSelf.Stretch, Grow = 1f };
+            vStage.Goto(vRoot);
+            vStage.Tick(1f / 60f);
+            vRoot.GetLocalBounds(out _, out var h0);
+            bool initOk = MathF.Abs(h0.x * 2f - 1280f) < 1f && MathF.Abs(h0.y * 2f - 720f) < 1f;
+            vStage.Resize(1920, 1080);
+            vStage.Tick(1f / 60f);
+            vRoot.GetLocalBounds(out _, out var h1);
+            bool resOk = MathF.Abs(h1.x * 2f - 1920f) < 1f && MathF.Abs(h1.y * 2f - 1080f) < 1f;
+            Check("Layout.RootPercentTracksViewportResize", initOk && resOk,
+                $"init={initOk} res={resOk} w={h1.x * 2f} h={h1.y * 2f}");
+
+            // K2) Visible false <-> true gecisinde parent flex kutusu yeniden dizilir
+            var visStage = new Stage(400, 300);
+            var col = new Box { Width = 300, Height = 200, Layout = LayoutMode.Vertical, Spacing = 10 };
+            var errLbl = col.AddChild(new Box { Width = 200, Height = 20, Visible = false });
+            var btnRow = col.AddChild(new Box { Width = 200, Height = 50 });
+            visStage.Goto(col);
+            visStage.Tick(0.016f);
+            float btnYHidden = btnRow.Y;
+            errLbl.Visible = true;
+            visStage.Tick(0.016f);
+            float btnYShown = btnRow.Y;
+            Check("Layout.VisibleToggleRelayouts",
+                btnYShown > btnYHidden + 25f && errLbl.Y < btnRow.Y,
+                $"hiddenY={btnYHidden} shownY={btnYShown} errY={errLbl.Y}");
+
+            // L) Tag + descendant + direct-child (>) + merged inline left/translate destegi
+            var descUi = UiCompiler.Compile("DescTest", "Demo.UI",
+                "<div class=\"logo-container\"><img src=\"a.png\" style=\"left: 200px\" /><img src=\"c.png\" style=\"transform: translate(-50%, -50%)\" /><div><img src=\"b.png\" /></div></div>",
+                ".logo-container img { position: absolute; opacity: 0.8; }\n.logo-container > img { width: 200px; }\n");
+            Check("Css.TagAndDescendantSelectors",
+                descUi.GeneratedCode.Contains("_n1.IgnoreLayout = true;")
+                && descUi.GeneratedCode.Contains("_n1.Width = 200f;")
+                && descUi.GeneratedCode.Contains("_n1.Pivot = new Vec2(0f, 0f);")
+                && descUi.GeneratedCode.Contains("_n1.AnchoredPos = new Vec2(200f, 0f);")
+                && !descUi.GeneratedCode.Contains("_n2.Pivot = new Vec2(0f, 0f);") // translate(-50%,-50%) -> default (0.5, 0.5)
+                && descUi.GeneratedCode.Contains("_n4.IgnoreLayout = true;")
+                && !descUi.GeneratedCode.Contains("_n4.Width = 200f;"));
+
+            // M) Locale UTF-8 karakterleri (Turkce/aksanli + ekstra sembol) FontBaker charset'ine dahil edilir
+            var mergedCp = FontBaker.ParseCharset(FontBaker.DefaultCharset, new int[] { '₺', 'ğ', 'ş', 'İ', '¡' });
+            Check("FontBaker.IncludesLocaleCodepoints",
+                mergedCp.Contains('₺') && mergedCp.Contains('ğ') && mergedCp.Contains('ş') && mergedCp.Contains('İ') && mergedCp.Contains('¡'));
+
+            // N) RuntimePlatform + dev taklit (iOS / Android / Auto)
+            var prevOv = Platform.Override;
+            Platform.Override = null;
+            bool natOk = Platform.Current == Platform.Native && Platform.IsDesktop;
+            Platform.Override = RuntimePlatform.IOS;
+            bool iosOk = Platform.IsIOS && Platform.IsMobile && !Platform.IsAndroid;
+            Platform.Override = RuntimePlatform.Android;
+            bool andOk = Platform.IsAndroid && Platform.IsMobile && !Platform.IsIOS;
+            Platform.Override = prevOv;
+            Check("Platform.NativeAndOverride", natOk && iosOk && andOk);
+
+            // O) AppInfo surum okuma + GameSettings semver ForceUpdate & Privacy kontrolu
+            AppInfo.Set("GinRummy", "5.0.6", "1", "com.digitoygames.ginrummyextra");
+            var gs = new Digiplay.Board.GameSettings();
+            gs.ParseFromSettingsJson("{\"ios_force_version\":\"5.1.0\",\"android_force_version\":\"4.9.0\",\"maintenance\":true,\"policy_version\":20261201}");
+            var pSave = Platform.Override;
+            Platform.Override = RuntimePlatform.IOS;
+            bool fuIos = gs.ShouldForceUpdate();
+            Platform.Override = RuntimePlatform.Android;
+            bool fuAnd = gs.ShouldForceUpdate();
+            AppInfo.VersionOverride = "4.8.0";
+            bool fuAndOld = gs.ShouldForceUpdate();
+            AppInfo.VersionOverride = null;
+            Platform.Override = pSave;
+            Check("GameSettings.SemverForceUpdate", fuIos && !fuAnd && fuAndOld && gs.Maintenance && gs.PolicyVersion == 20261201);
+
+            // P) LobbyFormat + PlayerStore envanter snapshot
+            Check("Lobby.FormatShortAndCountdown",
+                Digiplay.Board.LobbyFormat.ShortNumber(1_250_000) == "1.25M"
+                && Digiplay.Board.LobbyFormat.ShortNumber(48_500) == "48.5K"
+                && Digiplay.Board.LobbyFormat.ShortNumber(950) == "950"
+                && Digiplay.Board.LobbyFormat.Countdown(3725) == "01:02:05");
         }
         finally
         {

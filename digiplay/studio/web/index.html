@@ -7,16 +7,41 @@
 </head>
 <body>
 <header>
-  <div><span class="brand">DIGIPLAY WEB STUDIO</span> <span id="projMeta" class="meta"></span></div>
-  <div style="display:flex;gap:8px;align-items:center">
-    <span id="statusMsg" class="status"></span>
+  <div class="bar-group">
+    <span class="brand">DIGIPLAY STUDIO</span>
+    <select id="selProject" class="top-sel" title="Switch Project" onchange="openProject(this.value)"></select>
+    <button onclick="newProject()" title="Create new project">+ New</button>
+    <span id="projMeta" class="meta"></span>
+  </div>
+  <div class="bar-group">
+    <select id="selDevice" class="top-sel" title="Device Preset" onchange="setDevice()"></select>
+    <button id="btnOrient" onclick="toggleOrient()" title="Landscape / Portrait">L</button>
+    <select id="selTheme" class="top-sel" title="Active Theme" onchange="setTheme(this.value)"></select>
+    <select id="selLang" class="top-sel" title="Language" onchange="setLanguage(this.value)"></select>
+    <select id="selPlatform" class="top-sel" title="Emulated Runtime Platform" onchange="setPlatform(this.value)"></select>
+    <button onclick="animAct('replay')" title="Replay Animations (R)">↻</button>
+    <button id="btnPause" onclick="animAct('pause')" title="Pause / Resume">⏸</button>
+    <button id="btnSpeed" onclick="cycleSpeed()" title="Time Scale">1x</button>
+    <button id="btnInspect" onclick="toggleInspect()" title="Canvas Pick Mode (F1)">Inspect</button>
+    <button id="btnBuild" onclick="buildAot()">Build AOT</button>
+    <span id="fpsMeta" class="fps">60 FPS</span>
+  </div>
+</header>
+<div class="subbar">
+  <div class="bar-group">
     <button id="btnUndo" onclick="doUndo()" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" onclick="doRedo()" disabled title="Redo (Ctrl+Y)">↷ Redo</button>
     <button id="btnRevertAll" onclick="revertAll()" disabled>Revert All</button>
     <button id="btnSaveAll" class="primary" onclick="saveAll()" disabled title="Save All (Ctrl+S)">Save All</button>
     <button onclick="doReload()">Reload</button>
   </div>
-</header>
+  <div class="bar-group">
+    <span id="errBanner" class="err-inline"></span>
+    <span id="statusMsg" class="status"></span>
+    <button id="btnConsole" onclick="toggleConsole()">Console</button>
+  </div>
+</div>
+<div id="devBar" class="devbar" style="display:none"></div>
 <main>
   <section class="pane-left">
     <div class="pane-hdr"><span>Hierarchy</span><span id="vpMeta"></span></div>
@@ -29,9 +54,22 @@
     </div>
   </section>
   <section class="pane-right" id="inspector">
-    <div class="card" style="color:var(--muted)">Select an element in Hierarchy or press <b>F1</b> in Digiplay Studio and click on the game canvas.</div>
+    <div class="card" style="color:var(--muted)">Select an element in Hierarchy or toggle <b>Inspect</b> (F1) and click on the game canvas.</div>
   </section>
 </main>
+<section id="consoleDrawer" class="console-drawer" style="display:none">
+  <div class="console-bar">
+    <div class="bar-group">
+      <strong style="color:var(--accent)">Console</strong>
+      <button id="cfAll" class="active-btn" onclick="setLogMin('Debug')">All</button>
+      <button id="cfWarn" onclick="setLogMin('Warn')">Warn+</button>
+      <button id="cfErr" onclick="setLogMin('Error')">Errors</button>
+      <input id="logSearch" type="text" placeholder="Filter logs..." style="width:200px" oninput="renderLogs()" />
+    </div>
+    <button onclick="toggleConsole()">×</button>
+  </div>
+  <div id="logList" class="log-list"></div>
+</section>
 <script src="/app.js"></script>
 </body>
 </html>

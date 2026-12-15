@@ -50,14 +50,28 @@ public abstract class AssetSource
 public sealed class LooseFileSource : AssetSource
 {
     public readonly string Root;
+    public readonly string FallbackRoot;
 
-    public LooseFileSource(string root) => Root = root;
+    public LooseFileSource(string root, string fallbackRoot = null)
+    {
+        Root = root;
+        FallbackRoot = fallbackRoot;
+    }
 
-    public override int StartLoad(string key) => NativeFs.Decode(-1, Path.Combine(Root, key), 0, 0, 0);
+    string ResolvePath(string key)
+    {
+        var p = Path.Combine(Root, key);
+        if (File.Exists(p) || string.IsNullOrEmpty(FallbackRoot))
+            return p;
+        var fb = Path.Combine(FallbackRoot, key);
+        return File.Exists(fb) ? fb : p;
+    }
+
+    public override int StartLoad(string key) => NativeFs.Decode(-1, ResolvePath(key), 0, 0, 0);
 
     public override Task<byte[]> ReadBytesAsync(string key)
     {
-        var p = Path.Combine(Root, key);
+        var p = ResolvePath(key);
         if (!File.Exists(p))
         {
             var tcs = new TaskCompletionSource<byte[]>();
@@ -69,15 +83,15 @@ public sealed class LooseFileSource : AssetSource
 
     public override byte[] ReadBytes(string key)
     {
-        var p = Path.Combine(Root, key);
+        var p = ResolvePath(key);
         return File.Exists(p) ? File.ReadAllBytes(p) : null;
     }
 
-    public override bool Exists(string key) => File.Exists(Path.Combine(Root, key));
+    public override bool Exists(string key) => File.Exists(ResolvePath(key));
 
     public override bool TryGetRange(string key, out string path, out long offset, out long length)
     {
-        path = Path.Combine(Root, key);
+        path = ResolvePath(key);
         offset = length = 0;
         return File.Exists(path);
     }

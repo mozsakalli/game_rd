@@ -998,6 +998,22 @@ public sealed class AssetDatabase
 
     public PixelEffect LoadPixelEffect(string key) => LoadObject(key, typeof(PixelEffect)) as PixelEffect;
 
+    readonly Dictionary<string, PixelEffect> _rawEffects = new(StringComparer.OrdinalIgnoreCase);
+
+    // Ham .fx metin dosyasindan (shared/effects/Shine.fx vb.) PixelEffect yukler ve AssetDatabase omrunce cache'ler.
+    public PixelEffect LoadEffect(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return null;
+        if (_rawEffects.TryGetValue(key, out var cached)) return cached;
+        byte[] bytes = _source.ReadBytes(key);
+        if (bytes == null || bytes.Length == 0) return null;
+        string body = System.Text.Encoding.UTF8.GetString(bytes);
+        if (body.Length > 0 && body[0] == '\uFEFF') body = body.Substring(1);
+        var fx = new PixelEffect { Body = body };
+        _rawEffects[key] = fx;
+        return fx;
+    }
+
     public Texture LoadTexture(string key, LoadOp op = null) => LoadTexture(key, 0, 0, op);
 
     // expectedW/H: boyut onceden biliniyorsa (sprite tablosu sayfasi) placeholder onu bildirir.

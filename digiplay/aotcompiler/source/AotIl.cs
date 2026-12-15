@@ -18,11 +18,18 @@ namespace DigitoyEngine.Build
             _ => OperatingSystem.IsMacOS() ? "DE_RENDERER_METAL" : "DE_RENDERER_OPENGL",
         };
 
-        // Hedefin platform define'lari: renderer + DE_DESKTOP (GLFW binding'leri yalniz masaustunde).
+        // Hedefin platform define'lari: renderer + platform + DE_DESKTOP (GLFW binding'leri yalniz masaustunde).
         public static IEnumerable<string> TargetDefines(string target)
         {
             yield return RendererDefine(target);
-            if (target == "windows" || target == "mac") yield return "DE_DESKTOP";
+            switch (target)
+            {
+                case "ios": yield return "DE_IOS"; break;
+                case "android": yield return "DE_ANDROID"; break;
+                case "wasm": yield return "DE_WASM"; break;
+                case "mac": yield return "DE_MACOS"; yield return "DE_DESKTOP"; break;
+                case "windows": yield return "DE_WINDOWS"; yield return "DE_DESKTOP"; break;
+            }
         }
 
         // Prebuilt engine IL hedefe gore: masaustu kokte DigitoyEngine.dll; digerleri DigitoyEngine.<target>.dll.

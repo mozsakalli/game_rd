@@ -1,0 +1,29 @@
+/* Gin Rummy gorsel temasi — ortak Digiplay.Board diyaloglarinin (Prompt, Conflict, Toast) mor/neon gorunumu */
+.dp-modal-backdrop {
+  background: rgba(10, 0, 22, 0.78);
+}
+
+.dp-modal-card {
+  background: linear-gradient(#3c1166, #1d0636);
+  border: 2px solid #9d5de0;
+  border-radius: 22px;
+}
+
+.dp-account-card {
+  background: rgba(16, 4, 34, 0.72);
+  border: 2px solid #6b3ea3;
+}
+
+.dp-account-target {
+  border: 2px solid #4d94ff;
+}
+
+.dp-btn-secondary {
+  background: linear-gradient(#6e2da8, #481878);
+  border: 2px solid #a86ce0;
+}
+
+.dp-conflict-cancel {
+  background: linear-gradient(#4a3566, #2d1f42);
+  border: 2px solid #7d62a3;
+}

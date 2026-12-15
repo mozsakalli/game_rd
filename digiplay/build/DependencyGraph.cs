@@ -29,12 +29,16 @@ public sealed class AtlasPlan
 // Asset bagimlilik agaci (reachability / tree-shaking) + akilli atlas planlayici.
 public static class DependencyGraph
 {
-    public static Dictionary<string, AssetInfo> ScanAssets(string srcDir, string themeDir = null)
+    public static Dictionary<string, AssetInfo> ScanAssets(string srcDir, string themeDir = null, string sharedAssetsDir = null)
     {
         var map = new Dictionary<string, AssetInfo>(StringComparer.OrdinalIgnoreCase);
+        // 1) En altta ortak board/assets/ (fontlar, sosyal ikonlar) — oyun ayni key'i koyarsa ezer
+        if (!string.IsNullOrEmpty(sharedAssetsDir) && Directory.Exists(sharedAssetsDir))
+            ScanDirInto(sharedAssetsDir, map, skipReservedRoots: true);
+        // 2) Oyunun kendi src/ klasoru
         ScanDirInto(srcDir, map, skipReservedRoots: true);
-        // Aktif tema varsa ayni goreli anahtardaki gorsel/font/ses varsayilanin yerine gecer:
-        // ezilen varsayilan dosya haritadan duser -> release'e/atlasa HIC girmez.
+        // 3) Aktif tema varsa ayni goreli anahtardaki gorsel/font/ses varsayilanin yerine gecer:
+        //    ezilen varsayilan dosya haritadan duser -> release'e/atlasa HIC girmez.
         if (!string.IsNullOrEmpty(themeDir) && Directory.Exists(themeDir))
             ScanDirInto(themeDir, map, skipReservedRoots: false);
         return map;
@@ -107,7 +111,7 @@ public static class DependencyGraph
         ".ttf" or ".otf" => AssetKind.Font,
         ".mp3" or ".ogg" or ".wav" => AssetKind.Audio,
         ".fbx" => AssetKind.Mesh,
-        ".json" => AssetKind.Data,
+        ".json" or ".fx" => AssetKind.Data,
         _ => AssetKind.Unknown
     };
 

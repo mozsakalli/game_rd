@@ -1,0 +1,22 @@
+{
+  "name": "YuzbirExtra",
+  "gameId": 5,
+  "version": "3.0.2",
+  "buildNumber": "3000",
+  "bundleId": "com.digitoygames.yuzbirextra",
+  "designWidth": 1280,
+  "designHeight": 720,
+  "orientation": "Landscape",
+  "camera": "fit-perspective",
+  "fov": 60,
+  "defaultFont": "regular",
+  "activeTheme": "",
+  "atlasMaxSize": 2048,
+  "atlasMaxSingleSize": 512,
+  "fonts": {
+    "primary": "shared/fonts/Digitoy-Primary.ttf",
+    "bold": "shared/fonts/Digitoy-Bold.ttf",
+    "regular": "shared/fonts/Digitoy-Regular.ttf",
+    "light": "shared/fonts/Digitoy-Light.ttf"
+  }
+}

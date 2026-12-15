@@ -147,6 +147,25 @@ public unsafe partial class LayoutBox : Node
     public float MaxHeight { get => maxHeight; set { if (maxHeight != value) { maxHeight = value; MarkDirty(); } } }
     public LayoutAlignSelf AlignSelf { get => alignSelf; set { if (alignSelf != value) { alignSelf = value; MarkDirty(); } } }
     public bool IgnoreLayout { get => ignoreLayout; set { if (ignoreLayout != value) { ignoreLayout = value; MarkDirty(); } } }
+    public override bool Visible
+    {
+        get => base.Visible;
+        set
+        {
+            if (base.Visible == value)
+                return;
+            base.Visible = value;
+            if (!ignoreLayout)
+            {
+                // Gizli cocuk onceki sweep'te atlandigi icin _dirty=true kalmis olabilir -> parent'i acikca kirlet.
+                _dirty = true;
+                _prefWValid = _prefHValid = false;
+                ParentBox()?.MarkDirty();
+                QueueSweep();
+            }
+            else if (value) { _dirty = true; QueueSweep(); }
+        }
+    }
     public LayoutMode Layout { get => layout; set { if (layout != value) { layout = value; MarkDirty(); } } }
     public float Spacing { get => spacing; set { if (spacing != value) { spacing = value; MarkDirty(); } } }
     public Vec4 Padding { get => padding; set { padding = value; MarkDirty(); } }
@@ -313,38 +332,63 @@ public unsafe partial class LayoutBox : Node
     LayoutBox ParentBox()
         => Parent is LayoutBox b && b.Visible && !b._destroyed ? b : null;
 
-    // fitScreen kaynagi: Stage kamerasinin gorus rect'i (OverlayLayer ayri kameradaysa OverlayCamera).
+    Camera FitCamera()
+    {
+        var s = Stage;
+        if (s == null) return null;
+#if !DE_AOT
+        if (s.SeparateOverlayCamera)
+            for (var n = Parent; n != null; n = n.Parent)
+                if (ReferenceEquals(n, s.HostOverlay)) return s.OverlayCamera;
+#endif
+        return s.Camera;
+    }
+
+    // fitScreen / kok %100 kaynagi: Stage kamerasinin gorus rect'i.
     bool FitRect(out float x, out float y, out float w, out float h)
     {
         var s = Stage;
-        if (s == null) { x = y = w = h = 0; return false; }
-        var cam = s.Camera;
-        if (s.SeparateOverlayCamera)
-        {
-            for (var n = Parent; n != null; n = n.Parent)
-                if (ReferenceEquals(n, s.OverlayLayer)) { cam = s.OverlayCamera; break; }
-        }
+        var cam = FitCamera();
+        if (s == null || cam == null) { x = y = w = h = 0; return false; }
         if (!cam.GetWorldRect(out x, out y, out w, out h))
         { x = 0; y = 0; w = s.ViewportWidth; h = s.ViewportHeight; }
         return true;
     }
 
-    // Son uygulanan fit rect orijini (boyut _rw/_rh'de) — degisim tespiti icin.
+    bool WantsViewportW()
+    {
+        if (fitScreen) return true;
+        if (ParentBox() != null) return false;
+        if (alignSelf == LayoutAlignSelf.Stretch) return true;
+        return this is UiView && FirstChild is LayoutBox fc && fc.alignSelf == LayoutAlignSelf.Stretch;
+    }
+
+    bool WantsViewportH()
+    {
+        if (fitScreen) return true;
+        if (ParentBox() != null) return false;
+        if (grow > 0f) return true;
+        return this is UiView && FirstChild is LayoutBox fc && fc.grow > 0f;
+    }
+
+    internal bool TracksViewport => WantsViewportW() || WantsViewportH();
+
+    // Son uygulanan kamera rect surumu — ekran boyutu degismedikce tek int kiyasi (~1ns, 0 alloc).
+    int _fitCamVersion = -1;
     float _fitX, _fitY;
 
     public void ResolveIfDirty()
     {
-        // Ekran kutusu kamera rect degisimini cozumde yakalar (resize/pan/zoom
-        // frame'inde pull da dogru okur). Maliyet: birkac float kiyasi.
-        if (fitScreen && FitRect(out float fx, out float fy, out float fw, out float fh)
-            && (_rw != fw || _rh != fh || _fitX != fx || _fitY != fy))
-            _dirty = true;
+        if (TracksViewport)
+        {
+            var cam = FitCamera();
+            if (cam != null && cam.RectVersion != _fitCamVersion)
+                _dirty = true;
+        }
         if (!_dirty)
         {
             // Temiz kutu, kirli atanin altinda olabilir (ata buyuyunce stretch
             // cocuk da degisir): son cozumun ebeveyn zincirinde kirli ata ara.
-            // Ucuz pointer yuruyusu (GetComponent yok); temiz kutunun zinciri
-            // guncel (reparent kendisini kirletir).
             LayoutBox dirtyTop = null;
             for (var p = _parentBox; p != null && p.Visible && !p._destroyed; p = p._parentBox)
                 if (p._dirty)
@@ -366,16 +410,20 @@ public unsafe partial class LayoutBox : Node
         _dirty = false;
         var parent = ParentBox();
         _parentBox = parent;
-        if (fitScreen)
+        bool vw = WantsViewportW();
+        bool vh = WantsViewportH();
+        if (vw || vh)
         {
+            var cam = FitCamera();
+            if (cam != null) _fitCamVersion = cam.RectVersion;
             if (FitRect(out float fx, out float fy, out float fw, out float fh))
             {
-                _rw = fw;
-                _rh = fh;
+                _rw = vw ? fw : PreferredW();
+                _rh = vh ? fh : PreferredH();
                 _fitX = fx;
                 _fitY = fy;
-                // Kamera gorus rect'ini kaplasin: pivot noktasi rect orijini + pivot*boyut.
-                SetPos(fx + pivot.x * fw, fy + pivot.y * fh);
+                if (fitScreen || (vw && vh))
+                    SetPos(fx + pivot.x * _rw, fy + pivot.y * _rh);
             }
         }
         else if (parent != null)
@@ -400,6 +448,7 @@ public unsafe partial class LayoutBox : Node
     // invariantindan gelir; cozum sirasinda her kutu en fazla 1 kez olculur.
     float _prefW, _prefH;
     bool _prefWValid, _prefHValid;
+    int _lastSpriteW, _lastSpriteH;
 
     float PreferredW()
     {
@@ -432,8 +481,9 @@ public unsafe partial class LayoutBox : Node
         // Grow disinda icerik kutuyu buyutmez: eksen boyutu salt authored.
         if (overflowX != OverflowMode.Grow)
             return width;
-        // Icerik = cocuk kutular + metin (max(authored, icerik) sozlesmesi).
-        float aw = MathF.Max(width, TextPreferredW());
+        // Icerik = cocuk kutular + metin + sprite dogal boyutu (standart HTML <img> davranisi).
+        float spW = (width <= 0f && sprite != null && sprite.LogicalWidth > 1) ? sprite.LogicalWidth : 0f;
+        float aw = MathF.Max(MathF.Max(width, spW), TextPreferredW());
         if (layout == LayoutMode.None)
             return aw;
         float pad = padLeft + padRight;
@@ -470,7 +520,8 @@ public unsafe partial class LayoutBox : Node
     {
         if (overflowY != OverflowMode.Grow)
             return height;
-        float ah = MathF.Max(height, TextPreferredH());
+        float spH = (height <= 0f && sprite != null && sprite.LogicalHeight > 1) ? sprite.LogicalHeight : 0f;
+        float ah = MathF.Max(MathF.Max(height, spH), TextPreferredH());
         if (layout == LayoutMode.None)
             return ah;
         float pad = padTop + padBottom;
@@ -1048,6 +1099,16 @@ public unsafe partial class LayoutBox : Node
             Y = _placedY;
         }
         SyncStyle(); // HasStyle kontrolunden ONCE: asset yeni dolgu vermis olabilir
+        // Async PNG decode tamamlaninca dogal boyutlu <img> kutusunu otomatik tazele
+        if (sprite != null && (width <= 0f || height <= 0f))
+        {
+            int sw = sprite.LogicalWidth, sh = sprite.LogicalHeight;
+            if (sw != _lastSpriteW || sh != _lastSpriteH)
+            {
+                _lastSpriteW = sw; _lastSpriteH = sh;
+                MarkDirty();
+            }
+        }
         _everEncoded = true;
         if (!HasStyle && !HasText)
             return;
@@ -1868,7 +1929,7 @@ internal sealed class LayoutSystem
             if (b.Visible && b.IsEntered)
             {
                 b.ResolveIfDirty();
-                if (b.FitScreen)
+                if (b.TracksViewport)
                     b.QueueSweep();
             }
         }

@@ -1,0 +1,26 @@
+<div class="dp-modal-backdrop">
+  <div class="dp-modal-card dp-conflict-card">
+    <span class="dp-modal-title" data-loc="login.conflict.title">Choose Account</span>
+    <span class="dp-modal-body" data-loc="login.conflict.body">Two accounts were found for this login. Which one do you want to keep?</span>
+
+    <div class="dp-conflict-row">
+      <div class="dp-account-card dp-account-current">
+        <span class="dp-account-badge">{CurrentBadge}</span>
+        <span class="dp-account-nick">{CurrentNick}</span>
+        <span class="dp-account-chips">{CurrentChips}</span>
+        <span class="dp-account-meta">{CurrentMeta}</span>
+        <button class="dp-modal-btn dp-btn-secondary dp-account-btn" onclick="OnKeepCurrent" data-loc="login.conflict.keep">KEEP THIS</button>
+      </div>
+
+      <div class="dp-account-card dp-account-target">
+        <span class="dp-account-badge dp-badge-target">{TargetBadge}</span>
+        <span class="dp-account-nick">{TargetNick}</span>
+        <span class="dp-account-chips">{TargetChips}</span>
+        <span class="dp-account-meta">{TargetMeta}</span>
+        <button class="dp-modal-btn dp-btn-primary dp-account-btn" onclick="OnSelectTarget" data-loc="login.conflict.switch">SWITCH</button>
+      </div>
+    </div>
+
+    <button class="dp-modal-btn dp-btn-secondary dp-conflict-cancel" onclick="OnCancel" data-loc="login.privacy.cancel">CANCEL</button>
+  </div>
+</div>

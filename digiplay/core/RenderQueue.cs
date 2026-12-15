@@ -239,7 +239,7 @@ public sealed unsafe class RenderQueue
 
         // Global zaman (fragment uniform blok 1; yalniz TIME okuyan pipeline'lara
         // uygulanir — sokol, shader'da olmayan blok slotuna apply'i reddeder).
-        var time = new Vec4(Time.time, Time.deltaTime, Time.time - MathF.Floor(Time.time), Time.frameCount);
+        var time = new Vec4(Time.time, Time.deltaTime, Time.sceneTime, Time.frameCount);
 
         int curPip = -1;
         int p = 0;

@@ -8,6 +8,10 @@ namespace Digiplay.Build;
 public sealed class ProjectConfig
 {
     public string Name { get; set; } = "Game";
+    public int GameId { get; set; }
+    public string Version { get; set; } = "1.0.0";
+    public string BuildNumber { get; set; } = "1";
+    public string BundleId { get; set; } = "";
     public int DesignWidth { get; set; } = 1280;
     public int DesignHeight { get; set; } = 720;
     public string Orientation { get; set; } = "Landscape";

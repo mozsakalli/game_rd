@@ -12,6 +12,27 @@ public static class Assets
     }
     public static class Sprites
     {
+        public const string Features_Lobby_Sprites_FeatureStoreGem = "features/lobby/sprites/FeatureStore_Gem.png";
+        public const string Features_Lobby_Sprites_LobbySceneLobbyTrophy1 = "features/lobby/sprites/LobbyScene_LobbyTrophy1.png";
+        public const string Features_Lobby_Sprites_LobbyInviteCoins = "features/lobby/sprites/Lobby_Invite_Coins.png";
+        public const string Features_Lobby_Sprites_LobbyInviteGirl = "features/lobby/sprites/Lobby_Invite_Girl.png";
+        public const string Features_Lobby_Sprites_MiniLevelStar = "features/lobby/sprites/Mini_Level_Star.png";
+        public const string Features_Lobby_Sprites_MiniTrophy = "features/lobby/sprites/Mini_Trophy.png";
+        public const string Features_Lobby_Sprites_TopStoreButton = "features/lobby/sprites/Top_StoreButton.png";
+        public const string Features_Lobby_Sprites_WatchCollectIcon = "features/lobby/sprites/Watch_Collect_Icon.png";
+        public const string Features_Lobby_Sprites_BtnGetCoins = "features/lobby/sprites/btn_get_coins.png";
+        public const string Features_Lobby_Sprites_CardBgBlue = "features/lobby/sprites/card_bg_blue.png";
+        public const string Features_Lobby_Sprites_CardBgGreen = "features/lobby/sprites/card_bg_green.png";
+        public const string Features_Lobby_Sprites_CardClassicLogo = "features/lobby/sprites/card_classic_logo.png";
+        public const string Features_Lobby_Sprites_IcoAddGem = "features/lobby/sprites/ico_add_gem.png";
+        public const string Features_Lobby_Sprites_IcoCoin = "features/lobby/sprites/ico_coin.png";
+        public const string Features_Lobby_Sprites_IcoDaily = "features/lobby/sprites/ico_daily.png";
+        public const string Features_Lobby_Sprites_IcoFriends = "features/lobby/sprites/ico_friends.png";
+        public const string Features_Lobby_Sprites_IcoGem = "features/lobby/sprites/ico_gem.png";
+        public const string Features_Lobby_Sprites_IcoHowtoplay = "features/lobby/sprites/ico_howtoplay.png";
+        public const string Features_Lobby_Sprites_IcoInbox = "features/lobby/sprites/ico_inbox.png";
+        public const string Features_Lobby_Sprites_IcoSettings = "features/lobby/sprites/ico_settings.png";
+        public const string Features_Lobby_Sprites_IcoVideo = "features/lobby/sprites/ico_video.png";
         public const string Features_Login_Sprites_LoginLogoBase = "features/login/sprites/LoginLogoBase.png";
         public const string Features_Login_Sprites_LoginLogoExtra = "features/login/sprites/LoginLogoExtra.png";
         public const string Features_Login_Sprites_LoginLogoGin = "features/login/sprites/LoginLogoGin.png";

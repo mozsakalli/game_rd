@@ -15,6 +15,7 @@ public sealed class ServerDirectory
 
     public IReadOnlyList<string> Gateways => _gateways;
     public IReadOnlyList<string> Seeds => _seeds;
+    public GameSettings Settings { get; } = new();
     public bool HasGateways => _gateways.Count > 0 && _index < _gateways.Count;
 
     public async Task<bool> FetchAsync(int gameId, string bootstrapUrl = "https://api.digitoy.co")
@@ -55,6 +56,7 @@ public sealed class ServerDirectory
             _seeds.Clear();
             _seeds.AddRange(s);
         }
+        Settings.ParseFromSettingsJson(json);
         return _gateways.Count > 0;
     }
 

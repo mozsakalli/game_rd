@@ -31,7 +31,7 @@ public static class UiHash
 public abstract class UiView : Box
 {
     bool _built;
-    List<(Node Target, KeyframePlayer Player)> _anims;
+    List<(Node Target, KeyframePlayer Player, bool WasVisible)> _anims;
     AssetDatabase _assets;
 
     protected UiView()
@@ -54,6 +54,7 @@ public abstract class UiView : Box
     }
 
     protected Sprite LoadSprite(string key) => !string.IsNullOrEmpty(key) ? Assets?.LoadSprite(key) : null;
+    protected PixelEffect LoadEffect(string key) => !string.IsNullOrEmpty(key) ? Assets?.LoadEffect(key) : null;
 
     // Reusable kapsayici bilesenler (<Modal>...</Modal>) icin <slot /> hedefi.
     public virtual Box SlotContainer => this;
@@ -90,27 +91,51 @@ public abstract class UiView : Box
             for (int i = 0; i < _anims.Count; i++)
             {
                 var a = _anims[i];
-                if (!a.Target._destroyed)
-                    a.Player.Step(a.Target, dt);
+                if (a.Target._destroyed) continue;
+                bool vis = a.Target.Visible;
+                if (!vis)
+                {
+                    if (a.WasVisible) _anims[i] = (a.Target, a.Player, false);
+                    continue;
+                }
+                if (!a.WasVisible)
+                {
+                    // Standart CSS: display:none / hidden -> gorunur olunca animasyon bastan baslar.
+                    a.Player.Replay();
+                    _anims[i] = (a.Target, a.Player, true);
+                }
+                a.Player.Step(a.Target, dt);
             }
         }
     }
 
     // Uretilen kod veya oyun kodu dugume keyframe animasyonu baglar.
     protected KeyframePlayer AttachAnim(Node target, KeyframeClip clip, float duration,
-        Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false)
+        Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f)
     {
         if (target == null || clip == null)
             return null;
-        _anims ??= new List<(Node, KeyframePlayer)>();
+        _anims ??= new List<(Node, KeyframePlayer, bool)>();
         var p = new KeyframePlayer();
-        p.Play(clip, duration, ease, loop, alternate);
-        p.Step(target, 0f); // ilk frame degeri hemen uygulansin (flash yok)
-        _anims.Add((target, p));
+        p.Play(clip, duration, ease, loop, alternate, delay);
+        if (target.Visible)
+            p.Step(target, 0f); // ilk frame degeri hemen uygulansin (flash yok)
+        _anims.Add((target, p, target.Visible));
         return p;
     }
 
     // DevHost 'R' tusu: bu gorunumdeki ve alt UiView'lardaki tum @keyframes animasyonlarini bastan oynatir.
+    public bool HasPlayingAnimations
+    {
+        get
+        {
+            if (_anims == null) return false;
+            for (int i = 0; i < _anims.Count; i++)
+                if (_anims[i].Player.IsPlaying) return true;
+            return false;
+        }
+    }
+
     public void ReplayAnimations()
     {
         if (_anims != null)

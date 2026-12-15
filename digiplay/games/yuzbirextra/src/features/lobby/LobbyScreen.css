@@ -1,0 +1,57 @@
+#root {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 16px 24px 16px 24px;
+  overflow: hidden;
+}
+
+.tap {
+  transition: all 120ms ease-out;
+}
+
+.tap:active {
+  transform: scale(0.95);
+}
+
+.badge {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 24px;
+  height: 24px;
+  background: linear-gradient(#ff4d5e, #c7162a);
+  border: 2px solid #ffffff;
+  border-radius: 12px;
+  font-family: bold;
+  font-size: 13px;
+  color: #ffffff;
+  text-align: center;
+}
+
+.table-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 390px;
+  height: 190px;
+  padding: 14px 18px;
+  background: rgba(10, 26, 54, 0.78);
+  border: 2px solid rgba(114, 168, 240, 0.45);
+  border-radius: 18px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.leader-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(6, 16, 36, 0.45);
+}

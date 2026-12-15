@@ -22,9 +22,10 @@ public sealed class Stage
     public static Stage Current { get; private set; }
 
     public readonly Node Root;
-    public readonly Node SceneLayer;
-    public readonly Node DialogLayer;
-    public readonly Node OverlayLayer;
+#if !DE_AOT
+    // Yalniz Studio/host araclari (F1 highlight + hata seridi): oyunun Root agacina girmez, AOT'de 0 byte.
+    public readonly Node HostOverlay;
+#endif
 
     public readonly Camera Camera = new();
     public readonly Camera OverlayCamera = new();
@@ -38,7 +39,7 @@ public sealed class Stage
     public float ViewportWidth { get; private set; }
     public float ViewportHeight { get; private set; }
 
-    // Studio host destegi: oyun icin aspect-korumali viewport rect + toolbar icin ayri 1:1 PixelOrtho kamera.
+    // Studio host destegi: oyun icin aspect-korumali viewport rect + host overlay icin ayri 1:1 PixelOrtho kamera.
     public bool SeparateOverlayCamera;
     public float OverlayWidth { get; private set; }
     public float OverlayHeight { get; private set; }
@@ -52,7 +53,7 @@ public sealed class Stage
     float _rawWidth, _rawHeight;
     float _camNear = 10f, _camFar = 20000f;
 
-    public Scene CurrentScene { get; private set; }
+    public Node CurrentScene { get; private set; }
     public int FrameCount { get; private set; }
 
     readonly List<Node> _readyQueue = new();
@@ -73,14 +74,11 @@ public sealed class Stage
         Camera.SetPixelOrtho(designWidth, designHeight);
 
         Root = new Node { Name = "Stage", Width = designWidth, Height = designHeight };
-        SceneLayer = new Node { Name = "SceneLayer", SortingOrder = 0, Width = designWidth, Height = designHeight };
-        DialogLayer = new Node { Name = "DialogLayer", SortingOrder = 1000, Width = designWidth, Height = designHeight };
-        OverlayLayer = new Node { Name = "OverlayLayer", SortingOrder = 2000, Width = designWidth, Height = designHeight };
-
         Root.AttachToStage(this);
-        Root.AddChild(SceneLayer);
-        Root.AddChild(DialogLayer);
-        Root.AddChild(OverlayLayer);
+#if !DE_AOT
+        HostOverlay = new Node { Name = "HostOverlay", SortingOrder = 10000, Width = designWidth, Height = designHeight };
+        HostOverlay.AttachToStage(this);
+#endif
 
         Pointer = new PointerInput(this);
         Current = this;
@@ -141,11 +139,7 @@ public sealed class Stage
 
         var sz = new Vec2(ViewportWidth, ViewportHeight);
         Root.Size = sz;
-        SceneLayer.Size = sz;
-        DialogLayer.Size = sz;
-        if (!SeparateOverlayCamera)
-            OverlayLayer.Size = sz;
-        if (CurrentScene != null)
+        if (CurrentScene != null && CurrentScene is not LayoutBox)
             CurrentScene.Size = sz;
     }
 
@@ -156,7 +150,9 @@ public sealed class Stage
         OverlayWidth = logicalW;
         OverlayHeight = logicalH;
         OverlayCamera.SetPixelOrtho(logicalW, logicalH);
-        OverlayLayer.Size = new Vec2(logicalW, logicalH);
+#if !DE_AOT
+        HostOverlay.Size = new Vec2(logicalW, logicalH);
+#endif
     }
 
     public void SetGameViewport(int px, int py, int pw, int ph, float lx, float ly, float lw, float lh)
@@ -166,8 +162,8 @@ public sealed class Stage
         GameRectX = lx; GameRectY = ly; GameRectW = lw; GameRectH = lh;
     }
 
-    // Dinamik sahne degisimi: eski sahne OnExit + Destroy, yeni sahne OnEnter -> OnReady.
-    public void Goto(Scene next)
+    // Aktif sahne/ekran degisimi: yalniz eski CurrentScene degisir; Root'a ayrica eklenen dugumlere dokunulmaz.
+    public void Goto(Node next)
     {
         if (CurrentScene != null)
         {
@@ -176,24 +172,15 @@ public sealed class Stage
             old.DestroyImmediate();
         }
         CurrentScene = next;
+        Time.sceneTime = 0f;
         if (next != null)
         {
-            next.Size = new Vec2(ViewportWidth, ViewportHeight);
-            SceneLayer.AddChild(next);
+            if (next is not LayoutBox)
+                next.Size = new Vec2(ViewportWidth, ViewportHeight);
+            Root.AddChild(next);
             FlushReady();
         }
     }
-
-    public T PushDialog<T>(T dialog) where T : Node
-    {
-        if (dialog == null)
-            return null;
-        DialogLayer.AddChild(dialog);
-        FlushReady();
-        return dialog;
-    }
-
-    public void PopDialog(Node dialog) => dialog?.Destroy();
 
     internal void EnqueueReady(Node node) => _readyQueue.Add(node);
     internal void EnqueueDestroy(Node node) => _destroyQueue.Add(node);
@@ -224,6 +211,7 @@ public sealed class Stage
         FrameCount++;
         Time.deltaTime = dt;
         Time.time += dt;
+        Time.sceneTime += dt;
         Time.frameCount++;
         FlushReady();
 
@@ -298,13 +286,6 @@ public sealed class Stage
             CollectDraw(node.ChildAt(i), ea, eo, ref paint);
     }
 
-    static bool IsUnder(Node node, Node ancestor)
-    {
-        for (var n = node; n != null; n = n.Parent)
-            if (ReferenceEquals(n, ancestor)) return true;
-        return false;
-    }
-
     // Mevcut RenderQueue + Camera + CommandBuffer instanced pipeline'i ile render.
     public void Render(int framebufferWidth, int framebufferHeight)
     {
@@ -312,30 +293,39 @@ public sealed class Stage
         Layout.AfterUpdate();
         var list = ResolveDrawList();
 
-        bool splitOverlay = SeparateOverlayCamera && Camera.Target == null;
         var gq = Camera.Queue;
         gq.Begin();
-        var oq = splitOverlay ? OverlayCamera.Queue : null;
-        oq?.Begin();
-
         for (int i = 0; i < list.Count; i++)
         {
             var n = list[i];
             if (n._destroyed || n._faulted || n._effectiveAlpha <= 0f)
                 continue;
-            var q = (splitOverlay && IsUnder(n, OverlayLayer)) ? oq : gq;
-            q.GroupAlpha = n._effectiveAlpha;
-            try
-            {
-                n.Encode(q);
-            }
-            catch (Exception ex)
-            {
-                FaultGuard.RecordFault(n, "Encode", ex);
-            }
+            gq.GroupAlpha = n._effectiveAlpha;
+            try { n.Encode(gq); }
+            catch (Exception ex) { FaultGuard.RecordFault(n, "Encode", ex); }
         }
         gq.GroupAlpha = 1f;
-        if (oq != null) oq.GroupAlpha = 1f;
+
+#if !DE_AOT
+        bool drawHostOverlay = SeparateOverlayCamera && Camera.Target == null && HostOverlay.Visible && HostOverlay.ChildCount > 0;
+        var oq = drawHostOverlay ? OverlayCamera.Queue : null;
+        if (oq != null)
+        {
+            oq.Begin();
+            _walkScratch.Clear();
+            int ovPaint = 0;
+            CollectDrawInto(HostOverlay, 1f, 0, ref ovPaint, _walkScratch);
+            for (int i = 0; i < _walkScratch.Count; i++)
+            {
+                var n = _walkScratch[i];
+                if (n._destroyed || n._faulted || n._effectiveAlpha <= 0f) continue;
+                oq.GroupAlpha = n._effectiveAlpha;
+                try { n.Encode(oq); }
+                catch (Exception ex) { FaultGuard.RecordFault(n, "Encode", ex); }
+            }
+            oq.GroupAlpha = 1f;
+        }
+#endif
 
         Commands.Begin();
         float r = Camera.BackgroundColor.r / 255f;
@@ -357,15 +347,31 @@ public sealed class Stage
         }
         gq.Flush(Commands, ref Camera.ViewProj);
 
-        if (splitOverlay && OverlayLayer.Visible)
+#if !DE_AOT
+        if (oq != null)
         {
             Commands.SetViewport(0, 0, framebufferWidth, framebufferHeight, originTopLeft: true);
             Commands.SetScissor(0, 0, framebufferWidth, framebufferHeight, originTopLeft: true);
             oq.Flush(Commands, ref OverlayCamera.ViewProj);
         }
+#endif
 
         Commands.EndPass();
         Commands.Submit();
         Sokol.Commit();
+    }
+
+    static void CollectDrawInto(Node node, float parentAlpha, int parentOrder, ref int paint, List<Node> dst)
+    {
+        if (node == null || node._destroyed || !node.Visible || node._faulted) return;
+        float ea = parentAlpha * node.Alpha;
+        int eo = node.SortingSpace == SortingSpace.Absolute ? node.SortingOrder : parentOrder + node.SortingOrder;
+        node._effectiveAlpha = ea;
+        node._effectiveOrder = eo;
+        node._paintOrder = paint++;
+        dst.Add(node);
+        int c = node.ChildCount;
+        for (int i = 0; i < c; i++)
+            CollectDrawInto(node.ChildAt(i), ea, eo, ref paint, dst);
     }
 }

@@ -14,7 +14,7 @@ let state = null, activeTab = 'css', activeClassIdx = 0;
 let dirtyCss = new Map();
 let dirtyPresetNodes = new Set(); // veri dosyasi olan (orn. ParticleNode) degismis dugum ID'leri
 let undoStack = [], redoStack = [];
-let lastSelId = 0, lastReload = -1;
+let lastSelId = 0, lastReload = -1, lastDevSig = '', activeDevKey = '';
 
 function ruleKey(cssFile, className) { return cssFile + '||' + className; }
 function getDirtyRule(cssFile, className, create = false) {
@@ -402,9 +402,144 @@ async function selectNode(id) {
 
 async function doReload() { await api('/api/reload', {}); flash('Reloaded'); setTimeout(poll, 350); }
 
+let consoleOpen = false, logMin = 'Debug', cachedLogs = [];
+const LOG_ORDER = { Debug: 0, Info: 1, Warn: 2, Error: 3, Fault: 4 };
+
+async function openProject(path) {
+  if (!path) return;
+  dirtyCss.clear(); dirtyPresetNodes.clear(); undoStack.length = 0; redoStack.length = 0;
+  await api('/api/project/open', { path });
+  flash('Opening project...');
+  setTimeout(poll, 450);
+}
+async function newProject() {
+  const name = prompt('New project name:', 'MyGame');
+  if (!name || !name.trim()) return;
+  dirtyCss.clear(); dirtyPresetNodes.clear(); undoStack.length = 0; redoStack.length = 0;
+  await api('/api/project/new', { name: name.trim() });
+  flash('Created ' + name.trim());
+  setTimeout(poll, 600);
+}
+async function setDevice() {
+  const name = document.getElementById('selDevice').value;
+  await api('/api/device', { name, portrait: !!(state && state.portrait) });
+  setTimeout(poll, 120);
+}
+async function toggleOrient() {
+  if (!state) return;
+  await api('/api/device', { name: state.currentDevice, portrait: !state.portrait });
+  setTimeout(poll, 120);
+}
+async function setTheme(name) {
+  await api('/api/theme', { name });
+  flash('Theme: ' + (name || 'Default'));
+  setTimeout(poll, 350);
+}
+async function setLanguage(code) {
+  await api('/api/language', { code });
+  flash('Language: ' + (code || 'default').toUpperCase());
+  setTimeout(poll, 120);
+}
+async function setPlatform(platform) {
+  await api('/api/platform', { platform });
+  flash('Platform: ' + (platform || 'Auto'));
+  setTimeout(poll, 120);
+}
+async function animAct(action) {
+  await api('/api/anim', { action });
+  setTimeout(poll, 120);
+}
+async function cycleSpeed() {
+  const cur = (state && state.timeScale) || 1;
+  const next = cur >= 0.9 ? 0.5 : (cur >= 0.4 ? 0.25 : 1);
+  await api('/api/anim', { action: 'speed', scale: next });
+  setTimeout(poll, 120);
+}
+async function toggleInspect() {
+  await api('/api/inspect', { enabled: !(state && state.inspectMode) });
+  setTimeout(poll, 120);
+}
+async function buildAot() {
+  await api('/api/build-aot', {});
+  flash('AOT build started...');
+  setTimeout(poll, 300);
+}
+function toggleConsole() {
+  consoleOpen = !consoleOpen;
+  document.getElementById('consoleDrawer').style.display = consoleOpen ? 'flex' : 'none';
+  document.getElementById('btnConsole').className = consoleOpen ? 'active-btn' : '';
+  if (consoleOpen) fetchLogs();
+}
+function setLogMin(lvl) {
+  logMin = lvl;
+  document.getElementById('cfAll').className = lvl === 'Debug' ? 'active-btn' : '';
+  document.getElementById('cfWarn').className = lvl === 'Warn' ? 'active-btn' : '';
+  document.getElementById('cfErr').className = lvl === 'Error' ? 'active-btn' : '';
+  renderLogs();
+}
+async function fetchLogs() {
+  try {
+    const r = await api('/api/logs');
+    if (r && r.ok) { cachedLogs = r.entries || []; renderLogs(); }
+  } catch {}
+}
+function renderLogs() {
+  const el = document.getElementById('logList');
+  if (!el) return;
+  const q = (document.getElementById('logSearch').value || '').toLowerCase();
+  const minOrd = LOG_ORDER[logMin] ?? 0;
+  let html = '';
+  for (const e of cachedLogs) {
+    if ((LOG_ORDER[e.level] ?? 1) < minOrd) continue;
+    const line = `[${e.level}] [${e.tag}] ${e.msg}` + (e.ctx ? ` (${e.ctx})` : '');
+    if (q && !line.toLowerCase().includes(q)) continue;
+    html += `<div class="log-${e.level}">${line.replace(/</g, '&lt;')}</div>`;
+  }
+  el.innerHTML = html || '<div style="color:var(--muted)">No log entries.</div>';
+  el.scrollTop = el.scrollHeight;
+}
+function syncSelect(id, items, currentVal, getVal, getLabel) {
+  const sel = document.getElementById(id);
+  if (!sel || document.activeElement === sel) return;
+  const sig = items.map(x => getVal(x)).join('|');
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    sel.innerHTML = '';
+    for (const it of items) {
+      const o = document.createElement('option');
+      o.value = getVal(it); o.textContent = getLabel(it);
+      sel.appendChild(o);
+    }
+  }
+  if (sel.value !== currentVal) sel.value = currentVal;
+}
+
 function updateDom(forceInspector) {
-  document.getElementById('projMeta').textContent = `${state.project}  #${state.reloadCount}`;
+  document.getElementById('projMeta').textContent = `#${state.reloadCount}`;
   document.getElementById('vpMeta').textContent = `${state.viewport.w}×${state.viewport.h}`;
+  document.getElementById('fpsMeta').textContent = `${state.fps || 60} FPS`;
+  document.getElementById('btnOrient').textContent = state.portrait ? 'P' : 'L';
+  document.getElementById('btnPause').textContent = state.paused ? '▶' : '⏸';
+  document.getElementById('btnSpeed').textContent = `${state.timeScale || 1}x`;
+  document.getElementById('btnInspect').className = state.inspectMode ? 'active-btn' : '';
+  const bBuild = document.getElementById('btnBuild');
+  bBuild.textContent = state.buildRunning ? 'Building...' : (state.buildStatus || 'Build AOT');
+  bBuild.disabled = !!state.buildRunning;
+  document.getElementById('errBanner').textContent = state.lastError || '';
+
+  syncSelect('selProject', state.projects || [], state.projectRoot || '', x => x.path, x => x.name);
+  syncSelect('selDevice', state.devices || [], state.currentDevice || 'Free', x => x, x => x);
+  syncSelect('selTheme', state.themes || [''], state.currentTheme || '', x => x, x => x ? 'Theme: ' + x : 'Theme: Default');
+  const langs = state.languages || [];
+  const langEl = document.getElementById('selLang');
+  if (langEl) {
+    langEl.style.display = langs.length > 0 ? '' : 'none';
+    if (langs.length > 0) syncSelect('selLang', langs, state.currentLanguage || langs[0], x => x, x => 'Lang: ' + x.toUpperCase());
+  }
+  const platforms = ['', 'IOS', 'Android', 'Web', 'Windows', 'MacOS'];
+  syncSelect('selPlatform', platforms, state.platformOverride || '', x => x,
+    x => x ? 'OS: ' + x : 'OS: Auto (' + (state.currentPlatform || '?') + ')');
+
   const treeEl = document.getElementById('tree');
   treeEl.innerHTML = '';
   renderTree(state.tree || [], 0, treeEl);
@@ -417,7 +552,39 @@ function updateDom(forceInspector) {
     lastSelId = selId; lastReload = state.reloadCount;
     renderInspector();
   }
+  renderDevBar();
   updateHeaderButtons();
+  if (consoleOpen) fetchLogs();
+}
+
+function renderDevBar() {
+  const bar = document.getElementById('devBar');
+  if (!bar) return;
+  const list = (state && state.devActions) || [];
+  if (!list.length) { bar.style.display = 'none'; lastDevSig = ''; return; }
+  bar.style.display = 'flex';
+  const sig = list.map(a => a.nodeId + ':' + a.method + ':' + a.label).join('|') + '||' + activeDevKey;
+  if (sig === lastDevSig) return;
+  lastDevSig = sig;
+  bar.innerHTML = '<span class="dev-lbl">DEV ACTIONS</span>';
+  for (const a of list) {
+    const key = a.nodeId + ':' + a.method;
+    const btn = document.createElement('button');
+    btn.className = 'dev-chip' + (activeDevKey === key ? ' on' : '');
+    btn.textContent = a.label;
+    btn.title = `${a.owner}.${a.method}()`;
+    btn.onclick = () => runDevAction(a);
+    bar.appendChild(btn);
+  }
+}
+
+async function runDevAction(a) {
+  activeDevKey = a.nodeId + ':' + a.method;
+  lastDevSig = '';
+  renderDevBar();
+  const res = await api('/api/dev-action', { nodeId: a.nodeId, method: a.method });
+  flash(res && res.ok ? `Triggered: ${a.label}` : `Error: ${res && res.error}`);
+  await poll();
 }
 
 async function poll() {

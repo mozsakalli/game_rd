@@ -40,6 +40,7 @@ public sealed class BoardClient : IDisposable
     public readonly PlayerStore Player;
     public readonly ConfigStore Config;
     public readonly TableStore Table;
+    public readonly LobbyStore Lobby;
 
     public ConnectionState State { get; private set; } = ConnectionState.Idle;
     public bool IsConnected => _ws.IsConnected;
@@ -62,6 +63,7 @@ public sealed class BoardClient : IDisposable
         Player = new PlayerStore(this);
         Config = new ConfigStore(this);
         Table = new TableStore(this);
+        Lobby = new LobbyStore(this);
         _ws.OnEvent += DispatchEvent;
         _ws.OnDisconnected += HandleWsDisconnected;
     }
@@ -71,7 +73,8 @@ public sealed class BoardClient : IDisposable
         int gameId,
         string deviceKey,
         string bootstrapUrl = "https://api.digitoy.co",
-        string fallbackHost = "node0.digitoy.co")
+        string fallbackHost = "node0.digitoy.co",
+        long keepPlayerId = 0)
     {
         State = ConnectionState.Connecting;
         IsSessionReady = false;
@@ -86,11 +89,13 @@ public sealed class BoardClient : IDisposable
             {
                 [AuthRequestParams.DeviceKey] = deviceKey ?? "digiplay-dev",
                 [AuthRequestParams.DeviceKeyMethod] = "digiplay",
-                [AuthRequestParams.OS] = "Windows",
-                [AuthRequestParams.AppVersion] = "1.0.0",
-                [AuthRequestParams.Platform] = "Desktop"
+                [AuthRequestParams.OS] = Platform.Current.ToString(),
+                [AuthRequestParams.AppVersion] = AppInfo.Version,
+                [AuthRequestParams.Platform] = Platform.IsMobile ? Platform.Current.ToString() : "Desktop"
             }
         };
+        if (keepPlayerId > 0)
+            auth.Params[AuthRequestParams.Keep] = keepPlayerId.ToString();
 
         AuthResult res = null;
         for (int attempt = 0; attempt < 4; attempt++)

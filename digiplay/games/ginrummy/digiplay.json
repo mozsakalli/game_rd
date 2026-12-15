@@ -1,5 +1,9 @@
 {
   "name": "GinRummy",
+  "gameId": 7,
+  "version": "5.0.6",
+  "buildNumber": "1",
+  "bundleId": "com.digitoygames.ginrummyextra",
   "designWidth": 1280,
   "designHeight": 720,
   "orientation": "Landscape",

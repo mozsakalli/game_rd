@@ -78,7 +78,10 @@ static class Program
         if (!string.IsNullOrEmpty(projectArg) && Directory.Exists(projectArg))
             shell.OpenProject(projectArg);
         else
-            shell.ShowLauncher();
+        {
+            var projs = shell.ListProjects();
+            if (projs.Count > 0) shell.OpenProject(projs[0].Path);
+        }
 
         int rpcPort = 5158;
         if (int.TryParse(Environment.GetEnvironmentVariable("DIGIPLAY_RPC_PORT"), out int envPort) && envPort > 0)
@@ -89,7 +92,7 @@ static class Program
         webInspector.Start();
         shell.WebInspectorUrl = webInspector.Url;
 
-        bool wasDown = false, wasR = false, wasSpace = false, wasF1 = false, wasF2 = false, wasF12 = false;
+        bool wasDown = false, wasR = false, wasSpace = false, wasF1 = false;
         double lastTime = GLFW.GetTime();
 
         while (GLFW.WindowShouldClose(win) == 0)
@@ -101,17 +104,13 @@ static class Program
             bool keyR = GLFW.GetKey(win, 82) == GLFWConst.PRESS;       // R
             bool keySpace = GLFW.GetKey(win, 32) == GLFWConst.PRESS;   // Space
             bool keyF1 = GLFW.GetKey(win, 290) == GLFWConst.PRESS;     // F1 = Element Inspector
-            bool keyF2 = GLFW.GetKey(win, 291) == GLFWConst.PRESS;     // F2 = Live Console
-            bool keyF12 = GLFW.GetKey(win, 301) == GLFWConst.PRESS;    // F12 = Hide/Show Toolbar
             if (keyR && !wasR) shell.ReplayAnimations();
             if (keySpace && !wasSpace) KeyframePlayer.Paused = !KeyframePlayer.Paused;
             if (keyF1 && !wasF1) shell.ToggleInspect();
-            if (keyF2 && !wasF2) shell.ToggleConsole();
-            if (keyF12 && !wasF12) shell.ToggleToolbar();
             if (GLFW.GetKey(win, 49) == GLFWConst.PRESS) KeyframePlayer.TimeScale = 1f;
             else if (GLFW.GetKey(win, 50) == GLFWConst.PRESS) KeyframePlayer.TimeScale = 0.5f;
             else if (GLFW.GetKey(win, 51) == GLFWConst.PRESS) KeyframePlayer.TimeScale = 0.25f;
-            wasR = keyR; wasSpace = keySpace; wasF1 = keyF1; wasF2 = keyF2; wasF12 = keyF12;
+            wasR = keyR; wasSpace = keySpace; wasF1 = keyF1;
 
             double now = GLFW.GetTime();
             float dt = (float)Math.Clamp(now - lastTime, 0.0, 0.1);

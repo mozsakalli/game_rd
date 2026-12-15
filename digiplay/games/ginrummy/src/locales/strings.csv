@@ -1,18 +1,3 @@
 key,en,tr,es,de,fr
-login.button.facebook,CONNECT,BAGLAN,CONECTAR,VERBINDEN,CONNECTER
-login.button.apple,Sign in with Apple,Apple ile giris yap,Iniciar sesion con Apple,Mit Apple anmelden,Connexion avec Apple
-login.button.guest,LOGIN AS GUEST,MISAFIR OLARAK OYNA,JUGAR COMO INVITADO,ALS GAST SPIELEN,JOUER EN INVITE
-login.or,OR,VEYA,O,ODER,OU
-login.agreement,"By logging in you accept our Privacy Policy and Terms of Use","Giris yaparak Gizlilik Politikamizi ve Kullanim Kosullarimizi kabul etmis olursun.","Al iniciar sesion aceptas nuestra Politica de privacidad y Terminos de uso.","Mit der Anmeldung akzeptierst du unsere Datenschutzrichtlinie und Nutzungsbedingungen.","En vous connectant, vous acceptez notre Politique de confidentialite et Conditions d'utilisation."
-login.choose,Choose a sign-in method,Bir giris yontemi sec,Elige un metodo de acceso,Anmeldemethode wahlen,Choisissez une connexion
-login.connecting,Connecting to server...,Sunucuya baglaniyor...,Conectando al servidor...,Verbinde mit Server...,Connexion au serveur...
-login.authenticating,Signing in...,Giris yapiliyor...,Iniciando sesion...,Anmeldung lauft...,Authentification...
-login.loading,Loading player data...,Oyuncu verileri yukleniyor...,Cargando datos...,Spielerdaten werden geladen...,Chargement des donnees...
-login.ready,Ready!,Hazir!,Listo!,Bereit!,Pret!
-login.error_connect,"Connection failed. Please check your internet.","Baglanti basarisiz. Internetinizi kontrol edin.","Error de conexion.","Verbindung fehlgeschlagen.","Echec de connexion."
-login.error_auth,"Sign-in error. Please try again.","Giris hatasi. Lutfen tekrar deneyin.","Error de acceso.","Anmeldefehler.","Erreur de connexion."
-login.banned,Account suspended.,Hesap askiya alindi.,Cuenta suspendida.,Konto gesperrt.,Compte suspendu.
-login.conflict,Account conflict detected.,Hesap cakismasi algilandi.,Conflicto de cuenta.,Kontokonflikt erkannt.,Conflit de compte.
-login.retry,TRY AGAIN,TEKRAR DENE,REINTENTAR,ERNEUT VERSUCHEN,REESSAYER
-lobby.tables,TABLES,MASALAR,MESAS,TISCHE,TABLES
-lobby.play,PLAY NOW,HEMEN OYNA,JUGAR AHORA,JETZT SPIELEN,JOUER
+# Gin Rummy'ye ozel ceviriler — ortak login/modal/hata metinleri digiplay/board/assets/locales/common.csv'den gelir
+lobby.title,GIN RUMMY EXTRA,GIN RUMMY EXTRA,GIN RUMMY EXTRA,GIN RUMMY EXTRA,GIN RUMMY EXTRA

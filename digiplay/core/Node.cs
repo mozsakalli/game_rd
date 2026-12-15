@@ -92,7 +92,7 @@ public unsafe class Node
     public float ScaleX { get => _scaleX; set { if (_scaleX != value) { _scaleX = value; MarkTransformDirty(); } } }
     public float ScaleY { get => _scaleY; set { if (_scaleY != value) { _scaleY = value; MarkTransformDirty(); } } }
     public float Alpha { get => _alpha; set => _alpha = Math.Clamp(value, 0f, 1f); }
-    public bool Visible { get => _visible; set => _visible = value; }
+    public virtual bool Visible { get => _visible; set => _visible = value; }
 
     public Vec2 Position
     {

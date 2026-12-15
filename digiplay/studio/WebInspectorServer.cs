@@ -187,6 +187,7 @@ public sealed class WebInspectorServer : IDisposable
     {
         PruneDeadNodes();
         if (method == "GET" && path == "/api/state") return BuildStateJson();
+        if (method == "GET" && path == "/api/logs") return HandleLogs(body);
         if (method == "POST" && path == "/api/select") return HandleSelect(body);
         if (method == "POST" && path == "/api/css/preview") return HandleCssPreview(body);
         if (method == "POST" && path == "/api/css/save") return HandleCssSave(body);
@@ -194,17 +195,25 @@ public sealed class WebInspectorServer : IDisposable
         if (method == "POST" && path == "/api/node/set") return HandleNodeSet(body);
         if (method == "POST" && path == "/api/save-all") return HandleSaveAll(body);
         if (method == "POST" && path == "/api/file/restore") return HandleFileRestore(body);
+        if (method == "POST" && path == "/api/project/open") return HandleProjectOpen(body);
+        if (method == "POST" && path == "/api/project/new") return HandleProjectNew(body);
+        if (method == "POST" && path == "/api/device") return HandleDevice(body);
+        if (method == "POST" && path == "/api/theme") return HandleTheme(body);
+        if (method == "POST" && path == "/api/language") return HandleLanguage(body);
+        if (method == "POST" && path == "/api/platform") return HandlePlatform(body);
+        if (method == "POST" && path == "/api/anim") return HandleAnim(body);
+        if (method == "POST" && path == "/api/inspect") return HandleInspect(body);
+        if (method == "POST" && path == "/api/build-aot") return HandleBuildAot();
         if (method == "POST" && path == "/api/reload") return HandleReload();
+        if (method == "POST" && path == "/api/dev-action") return HandleDevAction(body);
         return JsonSerializer.Serialize(new { ok = false, error = "not found: " + path });
     }
 
     string BuildStateJson()
     {
         var roots = new List<object>();
-        if (_stage.CurrentScene != null)
-            roots.Add(BuildTreeNode(_stage.CurrentScene, 0));
-        for (int i = 0; i < _stage.DialogLayer.ChildCount; i++)
-            roots.Add(BuildTreeNode(_stage.DialogLayer.ChildAt(i), 0));
+        for (int i = 0; i < _stage.Root.ChildCount; i++)
+            roots.Add(BuildTreeNode(_stage.Root.ChildAt(i), 0));
 
         var sel = _shell?.InspectedNode;
         if (sel != null && sel.IsDestroyed) sel = null;
@@ -280,16 +289,112 @@ public sealed class WebInspectorServer : IDisposable
             };
         }
 
+        var devices = new List<string>(DevicePresets.All.Length);
+        for (int i = 0; i < DevicePresets.All.Length; i++) devices.Add(DevicePresets.All[i].Name);
+
+        var projects = new List<object>();
+        if (_shell != null)
+            foreach (var pr in _shell.ListProjects())
+                projects.Add(new { name = pr.Name, path = pr.Path });
+
+        var devActions = new List<object>();
+        CollectDevActions(_stage.Root, devActions);
+
+        var languages = new List<string>();
+        var tables = Localize.LoadedTables;
+        for (int ti = 0; ti < tables.Count; ti++)
+            for (int li = 0; li < tables[ti].Languages.Count; li++)
+                if (!languages.Contains(tables[ti].Languages[li]))
+                    languages.Add(tables[ti].Languages[li]);
+        string curLang = !string.IsNullOrEmpty(Localize.Language)
+            ? Localize.Language
+            : (languages.Count > 0 ? languages[0] : "");
+
         return JsonSerializer.Serialize(new
         {
             ok = true,
             project = hr?.ProjectName ?? "-",
+            projectRoot = hr?.ProjectRoot ?? "",
             reloadCount = hr?.ReloadCount ?? 0,
+            fps = MathF.Round(_shell?.Fps ?? 60f),
+            inspectMode = _shell?.InspectMode ?? false,
+            devices,
+            currentDevice = _shell?.CurrentDevice.Name ?? "Free",
+            portrait = _shell?.Portrait ?? false,
+            themes = _shell?.AvailableThemes() ?? new List<string> { "" },
+            currentTheme = _shell?.ActiveTheme ?? "",
+            languages,
+            currentLanguage = curLang,
+            platformOverride = Platform.Override?.ToString() ?? "",
+            currentPlatform = Platform.Current.ToString(),
+            paused = KeyframePlayer.Paused,
+            timeScale = KeyframePlayer.TimeScale,
+            buildRunning = _shell?.AotBuilding ?? false,
+            buildStatus = _shell?.AotStatus ?? "",
+            lastError = _shell?.LastError ?? "",
+            projects,
+            devActions,
             viewport = new { w = MathF.Round(_stage.ViewportWidth, 1), h = MathF.Round(_stage.ViewportHeight, 1) },
             fonts,
             tree = roots,
             selected = selectedObj
         });
+    }
+
+    void CollectDevActions(Node n, List<object> dst)
+    {
+        if (n == null || n.IsDestroyed) return;
+        const System.Reflection.BindingFlags Flags =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var t = n.GetType(); t != null && t != typeof(object); t = t.BaseType)
+        {
+            var methods = t.GetMethods(Flags);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                var m = methods[i];
+                if (m.GetParameters().Length != 0 || !seen.Add(m.Name)) continue;
+                var attr = (DevActionAttribute)Attribute.GetCustomAttribute(m, typeof(DevActionAttribute));
+                if (attr == null) continue;
+                dst.Add(new
+                {
+                    nodeId = IdOf(n),
+                    owner = t.Name,
+                    method = m.Name,
+                    label = string.IsNullOrWhiteSpace(attr.Label) ? m.Name : attr.Label
+                });
+            }
+        }
+        for (int i = 0; i < n.ChildCount; i++)
+            CollectDevActions(n.ChildAt(i), dst);
+    }
+
+    string HandleDevAction(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var r = doc.RootElement;
+        int nodeId = r.TryGetProperty("nodeId", out var idP) ? idP.GetInt32() : 0;
+        string method = r.TryGetProperty("method", out var mP) ? mP.GetString() : "";
+        if (!_idToNode.TryGetValue(nodeId, out var node) || node == null || node.IsDestroyed || string.IsNullOrEmpty(method))
+            return JsonSerializer.Serialize(new { ok = false, error = "action target not found" });
+        const System.Reflection.BindingFlags Flags =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+        System.Reflection.MethodInfo mi = null;
+        for (var t = node.GetType(); t != null && t != typeof(object) && mi == null; t = t.BaseType)
+            mi = t.GetMethod(method, Flags, null, Type.EmptyTypes, null);
+        if (mi == null || Attribute.GetCustomAttribute(mi, typeof(DevActionAttribute)) == null)
+            return JsonSerializer.Serialize(new { ok = false, error = "dev action not found: " + method });
+        try
+        {
+            mi.Invoke(node, null);
+            return JsonSerializer.Serialize(new { ok = true });
+        }
+        catch (Exception ex)
+        {
+            var inner = ex.InnerException ?? ex;
+            Log.Error("devaction", $"{node.GetType().Name}.{method} failed: {inner.Message}");
+            return JsonSerializer.Serialize(new { ok = false, error = inner.Message });
+        }
     }
 
     object BuildTreeNode(Node n, int depth)
@@ -561,6 +666,96 @@ public sealed class WebInspectorServer : IDisposable
         if (ok && node is ParticleNode pn)
             pn.Play();
         return JsonSerializer.Serialize(new { ok });
+    }
+
+    string HandleProjectOpen(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        string path = doc.RootElement.TryGetProperty("path", out var p) ? p.GetString() : "";
+        bool ok = _shell != null && !string.IsNullOrEmpty(path) && _shell.OpenProject(path);
+        return JsonSerializer.Serialize(new { ok });
+    }
+
+    string HandleProjectNew(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        string name = doc.RootElement.TryGetProperty("name", out var p) ? p.GetString() : "NewGame";
+        bool ok = _shell != null && _shell.CreateAndOpenProject(name);
+        return JsonSerializer.Serialize(new { ok });
+    }
+
+    string HandleDevice(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var r = doc.RootElement;
+        string name = r.TryGetProperty("name", out var nP) ? nP.GetString() : (_shell?.CurrentDevice.Name ?? "Free");
+        bool portrait = r.TryGetProperty("portrait", out var pP) ? pP.GetBoolean() : (_shell?.Portrait ?? false);
+        _shell?.SetDevice(name, portrait);
+        return JsonSerializer.Serialize(new { ok = true });
+    }
+
+    string HandleTheme(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        string name = doc.RootElement.TryGetProperty("name", out var p) ? (p.GetString() ?? "") : "";
+        _shell?.SetTheme(name);
+        return JsonSerializer.Serialize(new { ok = true });
+    }
+
+    string HandleLanguage(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        string code = doc.RootElement.TryGetProperty("code", out var p) ? (p.GetString() ?? "") : "";
+        Localize.Language = code;
+        return JsonSerializer.Serialize(new { ok = true, language = Localize.Language ?? "" });
+    }
+
+    string HandlePlatform(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        string name = doc.RootElement.TryGetProperty("platform", out var p) ? (p.GetString() ?? "") : "";
+        if (string.IsNullOrWhiteSpace(name))
+            Platform.Override = null;
+        else if (Enum.TryParse<RuntimePlatform>(name, true, out var rp))
+            Platform.Override = rp;
+        else
+            return JsonSerializer.Serialize(new { ok = false, error = "unknown platform: " + name });
+        return JsonSerializer.Serialize(new { ok = true, platformOverride = Platform.Override?.ToString() ?? "", currentPlatform = Platform.Current.ToString() });
+    }
+
+    string HandleAnim(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var r = doc.RootElement;
+        string action = r.TryGetProperty("action", out var aP) ? aP.GetString() : "";
+        if (action == "replay") _shell?.ReplayAnimations();
+        else if (action == "pause") KeyframePlayer.Paused = !KeyframePlayer.Paused;
+        else if (action == "speed" && r.TryGetProperty("scale", out var sP)) KeyframePlayer.TimeScale = sP.GetSingle();
+        return JsonSerializer.Serialize(new { ok = true, paused = KeyframePlayer.Paused, timeScale = KeyframePlayer.TimeScale });
+    }
+
+    string HandleInspect(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        bool en = doc.RootElement.TryGetProperty("enabled", out var p) ? p.GetBoolean() : !(_shell?.InspectMode ?? false);
+        _shell?.SetInspectMode(en);
+        return JsonSerializer.Serialize(new { ok = true, inspectMode = _shell?.InspectMode ?? false });
+    }
+
+    string HandleBuildAot()
+    {
+        bool started = _shell?.StartAotBuild() ?? false;
+        return JsonSerializer.Serialize(new { ok = started });
+    }
+
+    static string HandleLogs(string _)
+    {
+        var buf = new LogEntry[120];
+        int n = Log.Tail(buf, 120);
+        var list = new List<object>(n);
+        for (int i = 0; i < n; i++)
+            list.Add(new { level = buf[i].Level.ToString(), tag = buf[i].Tag, msg = buf[i].Message, ctx = buf[i].Context });
+        return JsonSerializer.Serialize(new { ok = true, entries = list });
     }
 
     string HandleReload()

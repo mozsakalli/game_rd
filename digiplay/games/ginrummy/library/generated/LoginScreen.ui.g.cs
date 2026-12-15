@@ -5,7 +5,7 @@ using Digiplay;
 
 namespace GinRummy.UI;
 
-public partial class LoginScreen : UiView
+public partial class LoginScreen
 {
     static readonly BoxStyle _s0 = MakeStyle__s0();
     static readonly BoxStyle _s1 = MakeStyle__s1();
@@ -24,38 +24,35 @@ public partial class LoginScreen : UiView
     static readonly BoxStyle _s14 = MakeStyle__s14();
     static readonly BoxStyle _s15 = MakeStyle__s15();
     static readonly BoxStyle _s16 = MakeStyle__s16();
-    static readonly KeyframeClip _kf0 = new("logoIn", new KeyframeStop(0f, (KeyframeMask)7, 0f, 0.86f, 0.86f, 0f), new KeyframeStop(1f, (KeyframeMask)7, 1f, 1f, 1f, 0f));
-    static readonly KeyframeClip _kf1 = new("neonPulse", new KeyframeStop(0f, (KeyframeMask)1, 0.78f, 1f, 1f, 0f), new KeyframeStop(0.5f, (KeyframeMask)1, 1f, 1f, 1f, 0f), new KeyframeStop(1f, (KeyframeMask)1, 0.78f, 1f, 1f, 0f));
-    static readonly KeyframeClip _kf2 = new("formIn", new KeyframeStop(0f, (KeyframeMask)7, 0f, 0.96f, 0.96f, 0f), new KeyframeStop(1f, (KeyframeMask)7, 1f, 1f, 1f, 0f));
+    static readonly BoxStyle _s17 = MakeStyle__s17();
+    static readonly KeyframeClip _kf0 = new("fxIn", new KeyframeStop(0f, (KeyframeMask)1, 0f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(1f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f));
+    static readonly KeyframeClip _kf1 = new("burstOut", new KeyframeStop(0f, (KeyframeMask)7, 0f, 0.12f, 0.12f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(1f, (KeyframeMask)7, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f));
+    static readonly KeyframeClip _kf2 = new("logoSlam", new KeyframeStop(0f, (KeyframeMask)7, 0f, 1.75f, 1.75f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.75f, (KeyframeMask)7, 1f, 0.95f, 0.95f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(1f, (KeyframeMask)7, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f));
+    static readonly KeyframeClip _kf3 = new("neonFlicker", new KeyframeStop(0f, (KeyframeMask)1, 0f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.12f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.2f, (KeyframeMask)1, 0.1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.34f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.44f, (KeyframeMask)1, 0.2f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.58f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.68f, (KeyframeMask)1, 0.35f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(0.82f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(1f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f));
+    static readonly KeyframeClip _kf4 = new("formIn", new KeyframeStop(0f, (KeyframeMask)1, 0f, 1f, 1f, 0f, 0f, 0f, 0f, 0f), new KeyframeStop(1f, (KeyframeMask)1, 1f, 1f, 1f, 0f, 0f, 0f, 0f, 0f));
 
     protected Box Root;
-    protected Box LogoStage;
     protected Box FxLayer;
-    protected Box ProgressArea;
     protected Box BarFill;
-    protected Label StatusLbl;
-    protected Box LoginForm;
-    protected Box FbBtn;
-    protected Box AppleBtn;
-    protected Box GuestBtn;
-    Box _ref_n18;
+    Box _ref_n23;
     bool _v0_set, _v0;
-    Label _ref_n21;
+    Label _ref_n26;
     bool _v1_set; ulong _v1_h;
-    Box _ref_n22;
+    Box _ref_n27;
     bool _v2_set, _v2;
-    Label _ref_n23;
-    bool _v3_set; ulong _v3_h;
+    Label _ref_n31;
+    int _v3_lv = -1;
+    Box _ref_n32;
     bool _v4_set, _v4;
-    Label _ref_n27;
+    Label _ref_n34;
     int _v5_lv = -1;
-    Label _ref_n30;
-    int _v6_lv = -1;
-    Label _ref_n33;
-    int _v7_lv = -1;
-    Box _ref_n35;
-    int _v8_lv = -1;
     Label _ref_n37;
+    int _v6_lv = -1;
+    Box _ref_n39;
+    int _v7_lv = -1;
+    Label _ref_n40;
+    int _v8_lv = -1;
+    Label _ref_n41;
     bool _v9_set; ulong _v9_h;
 
     protected override void BuildUi()
@@ -66,9 +63,6 @@ public partial class LoginScreen : UiView
 #if !DE_AOT
         _n0.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
         _n0.DebugSourceLine = 1;
-        _n0.DebugCssClass = "login-root";
-        _n0.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n0.DebugCssLine = 23;
 #endif
         _n0.Layout = LayoutMode.Vertical;
         _n0.Grow = 1f;
@@ -77,7 +71,7 @@ public partial class LoginScreen : UiView
         _n0.JustifyChildren = LayoutJustify.SpaceBetween;
         _n0.OverflowX = OverflowMode.Hidden;
         _n0.OverflowY = OverflowMode.Hidden;
-        _n0.Padding = new Vec4(24f, 20f, 24f, 20f);
+        _n0.Padding = new Vec4(36f, 32f, 36f, 30f);
         _n0.TextSize = 16f;
         _n0.TextAlign = TextAlign.Center;
         _n0.TextEllipsis = false;
@@ -88,17 +82,12 @@ public partial class LoginScreen : UiView
 #if !DE_AOT
         _n1.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
         _n1.DebugSourceLine = 2;
-        _n1.DebugCssClass = "bg-glow";
-        _n1.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n1.DebugCssLine = 44;
 #endif
-        _n1.Width = 960f;
-        _n1.Height = 680f;
+        _n1.Grow = 1f;
+        _n1.AlignSelf = LayoutAlignSelf.Stretch;
         _n1.IgnoreLayout = true;
         _n1.AnchorMin = new Vec2(0f, 0f);
-        _n1.AnchorMax = new Vec2(0f, 0f);
-        _n1.Pivot = new Vec2(0f, 0f);
-        _n1.AnchoredPos = new Vec2(160f, -100f);
+        _n1.AnchorMax = new Vec2(1f, 1f);
         _n1.TextSize = 16f;
         _n1.SpriteFit = SpriteFit.Contain;
         _n1.TextEllipsis = false;
@@ -109,10 +98,7 @@ public partial class LoginScreen : UiView
         _n2.Name = "div";
 #if !DE_AOT
         _n2.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n2.DebugSourceLine = 4;
-        _n2.DebugCssClass = "center-stack";
-        _n2.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n2.DebugCssLine = 35;
+        _n2.DebugSourceLine = 5;
 #endif
         _n2.Layout = LayoutMode.Vertical;
         _n2.Grow = 1f;
@@ -125,702 +111,623 @@ public partial class LoginScreen : UiView
         _n2.TextEllipsis = false;
         _n0.AddChild(_n2);
         var _n3 = new Box();
-        _n3.Name = "logoStage";
-        LogoStage = _n3;
+        _n3.Name = "div";
 #if !DE_AOT
         _n3.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n3.DebugSourceLine = 5;
-        _n3.DebugCssClass = "logo-stage";
-        _n3.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n3.DebugCssLine = 63;
+        _n3.DebugSourceLine = 6;
 #endif
-        _n3.Layout = LayoutMode.Vertical;
-        _n3.Width = 560f;
+        _n3.Layout = LayoutMode.Horizontal;
         _n3.Height = 320f;
+        _n3.AlignChildren = LayoutAlign.Center;
+        _n3.AlignSelf = LayoutAlignSelf.Stretch;
+        _n3.JustifyChildren = LayoutJustify.Center;
         _n3.TextSize = 16f;
+        _n3.TextAlign = TextAlign.Center;
+        _n3.TextAlignV = LayoutAlign.Center;
         _n3.TextEllipsis = false;
-        AttachAnim(_n3, _kf0, 0.38f, Ease.OutBack, false, false);
         _n2.AddChild(_n3);
         var _n4 = new Box();
-        _n4.Name = "fxLayer";
-        FxLayer = _n4;
+        _n4.Name = "div";
 #if !DE_AOT
         _n4.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n4.DebugSourceLine = 6;
-        _n4.DebugCssClass = "fx-layer";
+        _n4.DebugSourceLine = 7;
+        _n4.DebugCssClass = "logo-container";
         _n4.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n4.DebugCssLine = 54;
+        _n4.DebugCssLine = 100;
 #endif
         _n4.Layout = LayoutMode.Vertical;
-        _n4.Width = 1f;
-        _n4.Height = 1f;
-        _n4.IgnoreLayout = true;
-        _n4.AnchorMin = new Vec2(0f, 0f);
-        _n4.AnchorMax = new Vec2(0f, 0f);
-        _n4.Pivot = new Vec2(0f, 0f);
-        _n4.AnchoredPos = new Vec2(280f, 160f);
         _n4.TextSize = 16f;
         _n4.TextEllipsis = false;
+        _n4.Style = _s2;
         _n3.AddChild(_n4);
-        var _n5 = new Image();
-        _n5.Name = "img";
+        var _n5 = new Box();
+        _n5.Name = "FxLayer";
+        FxLayer = _n5;
 #if !DE_AOT
         _n5.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n5.DebugSourceLine = 7;
-        _n5.DebugCssClass = "suit-spades";
-        _n5.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n5.DebugCssLine = 151;
+        _n5.DebugSourceLine = 8;
 #endif
-        _n5.Width = 46f;
-        _n5.Height = 44f;
+        _n5.Layout = LayoutMode.Vertical;
+        _n5.Width = 1f;
+        _n5.Height = 1f;
         _n5.IgnoreLayout = true;
         _n5.AnchorMin = new Vec2(0f, 0f);
         _n5.AnchorMax = new Vec2(0f, 0f);
         _n5.Pivot = new Vec2(0f, 0f);
-        _n5.AnchoredPos = new Vec2(256f, -12f);
         _n5.TextSize = 16f;
-        _n5.SpriteFit = SpriteFit.Contain;
         _n5.TextEllipsis = false;
-        _n5.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleSpades.png");
-        _n3.AddChild(_n5);
-        var _n6 = new Image();
-        _n6.Name = "img";
+        AttachAnim(_n5, _kf0, 0.28f, Ease.OutCubic, false, false, 0.28f);
+        _n4.AddChild(_n5);
+        var _n6 = new Box();
+        _n6.Name = "div";
 #if !DE_AOT
         _n6.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n6.DebugSourceLine = 8;
-        _n6.DebugCssClass = "suit-hearts";
-        _n6.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n6.DebugCssLine = 160;
+        _n6.DebugSourceLine = 11;
 #endif
-        _n6.Width = 58f;
-        _n6.Height = 58f;
+        _n6.Layout = LayoutMode.Vertical;
         _n6.IgnoreLayout = true;
         _n6.AnchorMin = new Vec2(0f, 0f);
         _n6.AnchorMax = new Vec2(0f, 0f);
         _n6.Pivot = new Vec2(0f, 0f);
-        _n6.AnchoredPos = new Vec2(52f, 118f);
         _n6.TextSize = 16f;
-        _n6.SpriteFit = SpriteFit.Contain;
         _n6.TextEllipsis = false;
-        _n6.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleHearts.png");
-        _n3.AddChild(_n6);
+        AttachAnim(_n6, _kf1, 0.44f, Ease.OutBack, false, false, 0.36f);
+        _n4.AddChild(_n6);
         var _n7 = new Image();
         _n7.Name = "img";
 #if !DE_AOT
         _n7.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n7.DebugSourceLine = 9;
-        _n7.DebugCssClass = "suit-clubs";
-        _n7.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n7.DebugCssLine = 169;
+        _n7.DebugSourceLine = 12;
 #endif
-        _n7.Width = 54f;
-        _n7.Height = 52f;
         _n7.IgnoreLayout = true;
         _n7.AnchorMin = new Vec2(0f, 0f);
         _n7.AnchorMax = new Vec2(0f, 0f);
-        _n7.Pivot = new Vec2(0f, 0f);
-        _n7.AnchoredPos = new Vec2(446f, 146f);
+        _n7.AnchoredPos = new Vec2(-18f, -265f);
         _n7.TextSize = 16f;
-        _n7.SpriteFit = SpriteFit.Contain;
         _n7.TextEllipsis = false;
-        _n7.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleClubs.png");
-        _n3.AddChild(_n7);
+        _n7.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleSpades.png");
+        _n6.AddChild(_n7);
         var _n8 = new Image();
         _n8.Name = "img";
 #if !DE_AOT
         _n8.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n8.DebugSourceLine = 10;
-        _n8.DebugCssClass = "suit-diamonds";
-        _n8.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n8.DebugCssLine = 178;
+        _n8.DebugSourceLine = 13;
 #endif
-        _n8.Width = 44f;
-        _n8.Height = 50f;
         _n8.IgnoreLayout = true;
         _n8.AnchorMin = new Vec2(0f, 0f);
         _n8.AnchorMax = new Vec2(0f, 0f);
-        _n8.Pivot = new Vec2(0f, 0f);
-        _n8.AnchoredPos = new Vec2(274f, 272f);
+        _n8.AnchoredPos = new Vec2(-399f, -77f);
         _n8.TextSize = 16f;
-        _n8.SpriteFit = SpriteFit.Contain;
         _n8.TextEllipsis = false;
-        _n8.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleDiamonds.png");
-        _n3.AddChild(_n8);
+        _n8.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleHearts.png");
+        _n6.AddChild(_n8);
         var _n9 = new Image();
         _n9.Name = "img";
 #if !DE_AOT
         _n9.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n9.DebugSourceLine = 11;
-        _n9.DebugCssClass = "card-tl";
-        _n9.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n9.DebugCssLine = 115;
+        _n9.DebugSourceLine = 14;
 #endif
-        _n9.Width = 78f;
-        _n9.Height = 82f;
         _n9.IgnoreLayout = true;
         _n9.AnchorMin = new Vec2(0f, 0f);
         _n9.AnchorMax = new Vec2(0f, 0f);
-        _n9.Pivot = new Vec2(0f, 0f);
-        _n9.AnchoredPos = new Vec2(112f, 28f);
+        _n9.AnchoredPos = new Vec2(407f, 24f);
         _n9.TextSize = 16f;
-        _n9.SpriteFit = SpriteFit.Contain;
         _n9.TextEllipsis = false;
-        _n9.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_4.png");
-        _n3.AddChild(_n9);
+        _n9.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleClubs.png");
+        _n6.AddChild(_n9);
         var _n10 = new Image();
         _n10.Name = "img";
 #if !DE_AOT
         _n10.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n10.DebugSourceLine = 12;
-        _n10.DebugCssClass = "card-tr";
-        _n10.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n10.DebugCssLine = 124;
+        _n10.DebugSourceLine = 15;
 #endif
-        _n10.Width = 90f;
-        _n10.Height = 74f;
         _n10.IgnoreLayout = true;
         _n10.AnchorMin = new Vec2(0f, 0f);
         _n10.AnchorMax = new Vec2(0f, 0f);
-        _n10.Pivot = new Vec2(0f, 0f);
-        _n10.AnchoredPos = new Vec2(364f, 34f);
+        _n10.AnchoredPos = new Vec2(48f, 294f);
         _n10.TextSize = 16f;
-        _n10.SpriteFit = SpriteFit.Contain;
         _n10.TextEllipsis = false;
-        _n10.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_2.png");
-        _n3.AddChild(_n10);
-        var _n11 = new Image();
-        _n11.Name = "img";
+        _n10.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleDiamonds.png");
+        _n6.AddChild(_n10);
+        var _n11 = new Box();
+        _n11.Name = "div";
 #if !DE_AOT
         _n11.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n11.DebugSourceLine = 13;
-        _n11.DebugCssClass = "card-bl";
-        _n11.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n11.DebugCssLine = 133;
+        _n11.DebugSourceLine = 18;
 #endif
-        _n11.Width = 102f;
-        _n11.Height = 72f;
+        _n11.Layout = LayoutMode.Vertical;
         _n11.IgnoreLayout = true;
         _n11.AnchorMin = new Vec2(0f, 0f);
         _n11.AnchorMax = new Vec2(0f, 0f);
         _n11.Pivot = new Vec2(0f, 0f);
-        _n11.AnchoredPos = new Vec2(88f, 214f);
         _n11.TextSize = 16f;
-        _n11.SpriteFit = SpriteFit.Contain;
         _n11.TextEllipsis = false;
-        _n11.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_1.png");
-        _n3.AddChild(_n11);
+        AttachAnim(_n11, _kf1, 0.42f, Ease.OutBack, false, false, 0.29f);
+        _n4.AddChild(_n11);
         var _n12 = new Image();
         _n12.Name = "img";
 #if !DE_AOT
         _n12.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n12.DebugSourceLine = 14;
-        _n12.DebugCssClass = "card-br";
-        _n12.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n12.DebugCssLine = 142;
+        _n12.DebugSourceLine = 19;
 #endif
-        _n12.Width = 82f;
-        _n12.Height = 96f;
         _n12.IgnoreLayout = true;
         _n12.AnchorMin = new Vec2(0f, 0f);
         _n12.AnchorMax = new Vec2(0f, 0f);
-        _n12.Pivot = new Vec2(0f, 0f);
-        _n12.AnchoredPos = new Vec2(368f, 206f);
+        _n12.AnchoredPos = new Vec2(-241f, -179f);
         _n12.TextSize = 16f;
-        _n12.SpriteFit = SpriteFit.Contain;
         _n12.TextEllipsis = false;
-        _n12.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_3.png");
-        _n3.AddChild(_n12);
+        _n12.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_4.png");
+        _n11.AddChild(_n12);
         var _n13 = new Image();
         _n13.Name = "img";
 #if !DE_AOT
         _n13.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n13.DebugSourceLine = 15;
-        _n13.DebugCssClass = "logo-base";
-        _n13.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n13.DebugCssLine = 69;
+        _n13.DebugSourceLine = 20;
 #endif
-        _n13.Width = 370f;
-        _n13.Height = 280f;
         _n13.IgnoreLayout = true;
         _n13.AnchorMin = new Vec2(0f, 0f);
         _n13.AnchorMax = new Vec2(0f, 0f);
-        _n13.Pivot = new Vec2(0f, 0f);
-        _n13.AnchoredPos = new Vec2(95f, 28f);
+        _n13.AnchoredPos = new Vec2(276f, -173f);
         _n13.TextSize = 16f;
-        _n13.SpriteFit = SpriteFit.Contain;
         _n13.TextEllipsis = false;
-        _n13.Sprite = LoadSprite("features/login/sprites/LoginLogoBase.png");
-        _n3.AddChild(_n13);
+        _n13.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_2.png");
+        _n11.AddChild(_n13);
         var _n14 = new Image();
         _n14.Name = "img";
 #if !DE_AOT
         _n14.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n14.DebugSourceLine = 16;
-        _n14.DebugCssClass = "logo-neon";
-        _n14.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n14.DebugCssLine = 78;
+        _n14.DebugSourceLine = 21;
 #endif
-        _n14.Width = 362f;
-        _n14.Height = 265f;
         _n14.IgnoreLayout = true;
         _n14.AnchorMin = new Vec2(0f, 0f);
         _n14.AnchorMax = new Vec2(0f, 0f);
-        _n14.Pivot = new Vec2(0f, 0f);
-        _n14.AnchoredPos = new Vec2(99f, 12f);
+        _n14.AnchoredPos = new Vec2(-265f, 185f);
         _n14.TextSize = 16f;
-        _n14.SpriteFit = SpriteFit.Contain;
         _n14.TextEllipsis = false;
-        AttachAnim(_n14, _kf1, 2.2f, Ease.InOutCubic, true, false);
-        _n14.Sprite = LoadSprite("features/login/sprites/LoginLogoNeon.png");
-        _n3.AddChild(_n14);
+        _n14.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_1.png");
+        _n11.AddChild(_n14);
         var _n15 = new Image();
         _n15.Name = "img";
 #if !DE_AOT
         _n15.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n15.DebugSourceLine = 17;
-        _n15.DebugCssClass = "logo-rummy";
-        _n15.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n15.DebugCssLine = 88;
+        _n15.DebugSourceLine = 22;
 #endif
-        _n15.Width = 350f;
-        _n15.Height = 114f;
         _n15.IgnoreLayout = true;
         _n15.AnchorMin = new Vec2(0f, 0f);
         _n15.AnchorMax = new Vec2(0f, 0f);
-        _n15.Pivot = new Vec2(0f, 0f);
-        _n15.AnchoredPos = new Vec2(105f, 102f);
+        _n15.AnchoredPos = new Vec2(295f, 231f);
         _n15.TextSize = 16f;
-        _n15.SpriteFit = SpriteFit.Contain;
         _n15.TextEllipsis = false;
-        _n15.Sprite = LoadSprite("features/login/sprites/LoginLogoRummy.png");
-        _n3.AddChild(_n15);
-        var _n16 = new Image();
-        _n16.Name = "img";
+        _n15.Sprite = LoadSprite("features/login/sprites/LoginLogoParticleCard_3.png");
+        _n11.AddChild(_n15);
+        var _n16 = new Box();
+        _n16.Name = "div";
 #if !DE_AOT
         _n16.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n16.DebugSourceLine = 18;
-        _n16.DebugCssClass = "logo-gin";
-        _n16.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n16.DebugCssLine = 97;
+        _n16.DebugSourceLine = 25;
 #endif
-        _n16.Width = 80f;
-        _n16.Height = 49f;
+        _n16.Layout = LayoutMode.Vertical;
         _n16.IgnoreLayout = true;
         _n16.AnchorMin = new Vec2(0f, 0f);
         _n16.AnchorMax = new Vec2(0f, 0f);
         _n16.Pivot = new Vec2(0f, 0f);
-        _n16.AnchoredPos = new Vec2(240f, 56f);
         _n16.TextSize = 16f;
-        _n16.SpriteFit = SpriteFit.Contain;
         _n16.TextEllipsis = false;
-        _n16.Sprite = LoadSprite("features/login/sprites/LoginLogoGin.png");
-        _n3.AddChild(_n16);
+        AttachAnim(_n16, _kf2, 0.34f, Ease.OutCubic, false, false, 0f);
+        _n4.AddChild(_n16);
         var _n17 = new Image();
         _n17.Name = "img";
 #if !DE_AOT
         _n17.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n17.DebugSourceLine = 19;
-        _n17.DebugCssClass = "logo-extra";
-        _n17.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n17.DebugCssLine = 106;
+        _n17.DebugSourceLine = 26;
 #endif
-        _n17.Width = 156f;
-        _n17.Height = 58f;
         _n17.IgnoreLayout = true;
         _n17.AnchorMin = new Vec2(0f, 0f);
         _n17.AnchorMax = new Vec2(0f, 0f);
-        _n17.Pivot = new Vec2(0f, 0f);
-        _n17.AnchoredPos = new Vec2(202f, 188f);
+        _n17.AnchoredPos = new Vec2(0f, 52f);
         _n17.TextSize = 16f;
-        _n17.SpriteFit = SpriteFit.Contain;
         _n17.TextEllipsis = false;
-        _n17.Sprite = LoadSprite("features/login/sprites/LoginLogoExtra.png");
-        _n3.AddChild(_n17);
-        var _n18 = new Box();
-        _n18.Name = "progressArea";
-        ProgressArea = _n18;
+        _n17.Sprite = LoadSprite("features/login/sprites/LoginLogoBase.png");
+        _n16.AddChild(_n17);
+        var _n18 = new Image();
+        _n18.Name = "img";
 #if !DE_AOT
         _n18.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n18.DebugSourceLine = 22;
-        _n18.DebugCssClass = "progress-area";
-        _n18.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n18.DebugCssLine = 196;
+        _n18.DebugSourceLine = 27;
 #endif
-        _n18.Layout = LayoutMode.Vertical;
-        _n18.Spacing = 12f;
-        _n18.AlignChildren = LayoutAlign.Center;
-        _n18.Padding = new Vec4(0f, 20f, 0f, 20f);
+        _n18.IgnoreLayout = true;
+        _n18.AnchorMin = new Vec2(0f, 0f);
+        _n18.AnchorMax = new Vec2(0f, 0f);
         _n18.TextSize = 16f;
-        _n18.TextAlign = TextAlign.Center;
         _n18.TextEllipsis = false;
-        _ref_n18 = _n18;
-        _n2.AddChild(_n18);
-        var _n19 = new Box();
-        _n19.Name = "div";
+        AttachAnim(_n18, _kf3, 0.72f, Ease.Linear, false, false, 0.36f);
+        _n18.Sprite = LoadSprite("features/login/sprites/LoginLogoNeon.png");
+        _n16.AddChild(_n18);
+        var _n19 = new Image();
+        _n19.Name = "img";
 #if !DE_AOT
         _n19.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n19.DebugSourceLine = 23;
-        _n19.DebugCssClass = "bar-track";
-        _n19.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n19.DebugCssLine = 204;
+        _n19.DebugSourceLine = 28;
 #endif
-        _n19.Layout = LayoutMode.Vertical;
-        _n19.Width = 380f;
-        _n19.Height = 22f;
-        _n19.OverflowX = OverflowMode.Hidden;
-        _n19.OverflowY = OverflowMode.Hidden;
-        _n19.Padding = new Vec4(4f, 4f, 4f, 4f);
+        _n19.IgnoreLayout = true;
+        _n19.AnchorMin = new Vec2(0f, 0f);
+        _n19.AnchorMax = new Vec2(0f, 0f);
+        _n19.AnchoredPos = new Vec2(0f, 12f);
         _n19.TextSize = 16f;
         _n19.TextEllipsis = false;
-        _n19.Style = _s2;
-        _n18.AddChild(_n19);
-        var _n20 = new Box();
-        _n20.Name = "barFill";
-        BarFill = _n20;
+        _n19.Sprite = LoadSprite("features/login/sprites/LoginLogoRummy.png");
+        _n16.AddChild(_n19);
+        var _n20 = new Image();
+        _n20.Name = "img";
 #if !DE_AOT
         _n20.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n20.DebugSourceLine = 24;
-        _n20.DebugCssClass = "bar-fill";
-        _n20.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n20.DebugCssLine = 214;
+        _n20.DebugSourceLine = 29;
 #endif
-        _n20.Layout = LayoutMode.Vertical;
-        _n20.Width = 36f;
-        _n20.Height = 14f;
+        _n20.IgnoreLayout = true;
+        _n20.AnchorMin = new Vec2(0f, 0f);
+        _n20.AnchorMax = new Vec2(0f, 0f);
+        _n20.AnchoredPos = new Vec2(0f, -147f);
         _n20.TextSize = 16f;
         _n20.TextEllipsis = false;
-        _n20.Style = _s3;
-        _n19.AddChild(_n20);
-        var _n21 = new Label();
-        _n21.Name = "statusLbl";
-        StatusLbl = _n21;
+        _n20.Sprite = LoadSprite("features/login/sprites/LoginLogoGin.png");
+        _n16.AddChild(_n20);
+        var _n21 = new Image();
+        _n21.Name = "img";
 #if !DE_AOT
         _n21.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n21.DebugSourceLine = 26;
-        _n21.DebugCssClass = "status-text";
-        _n21.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n21.DebugCssLine = 221;
+        _n21.DebugSourceLine = 30;
 #endif
+        _n21.IgnoreLayout = true;
+        _n21.AnchorMin = new Vec2(0f, 0f);
+        _n21.AnchorMax = new Vec2(0f, 0f);
+        _n21.AnchoredPos = new Vec2(0f, 119f);
         _n21.TextSize = 16f;
-        _n21.TextAlign = TextAlign.Center;
         _n21.TextEllipsis = false;
-        _n21.FontName = "regular";
-        _n21.Style = _s4;
-        _ref_n21 = _n21;
-        _n18.AddChild(_n21);
+        _n21.Sprite = LoadSprite("features/login/sprites/LoginLogoExtra.png");
+        _n16.AddChild(_n21);
         var _n22 = new Box();
-        _n22.Name = "loginForm";
-        LoginForm = _n22;
+        _n22.Name = "div";
 #if !DE_AOT
         _n22.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n22.DebugSourceLine = 29;
-        _n22.DebugCssClass = "login-form";
-        _n22.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n22.DebugCssLine = 228;
+        _n22.DebugSourceLine = 35;
 #endif
         _n22.Layout = LayoutMode.Vertical;
-        _n22.Spacing = 14f;
+        _n22.Height = 190f;
         _n22.AlignChildren = LayoutAlign.Center;
+        _n22.JustifyChildren = LayoutJustify.Center;
         _n22.TextSize = 16f;
         _n22.TextAlign = TextAlign.Center;
+        _n22.TextAlignV = LayoutAlign.Center;
         _n22.TextEllipsis = false;
-        AttachAnim(_n22, _kf2, 0.24f, Ease.OutCubic, false, false);
-        _ref_n22 = _n22;
         _n2.AddChild(_n22);
-        var _n23 = new Label();
-        _n23.Name = "span";
+        var _n23 = new Box();
+        _n23.Name = "div";
 #if !DE_AOT
         _n23.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n23.DebugSourceLine = 30;
-        _n23.DebugCssClass = "error-text";
-        _n23.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n23.DebugCssLine = 236;
+        _n23.DebugSourceLine = 36;
 #endif
-        _n23.TextSize = 14f;
+        _n23.Layout = LayoutMode.Vertical;
+        _n23.Spacing = 12f;
+        _n23.AlignChildren = LayoutAlign.Center;
+        _n23.Padding = new Vec4(0f, 16f, 0f, 16f);
+        _n23.TextSize = 16f;
         _n23.TextAlign = TextAlign.Center;
         _n23.TextEllipsis = false;
-        _n23.FontName = "regular";
-        _n23.Style = _s5;
         _ref_n23 = _n23;
         _n22.AddChild(_n23);
         var _n24 = new Box();
         _n24.Name = "div";
 #if !DE_AOT
         _n24.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n24.DebugSourceLine = 31;
-        _n24.DebugCssClass = "platform-row";
-        _n24.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n24.DebugCssLine = 243;
+        _n24.DebugSourceLine = 38;
 #endif
-        _n24.Layout = LayoutMode.Horizontal;
-        _n24.Spacing = 18f;
-        _n24.AlignChildren = LayoutAlign.Center;
-        _n24.JustifyChildren = LayoutJustify.Center;
+        _n24.Layout = LayoutMode.Vertical;
+        _n24.Width = 380f;
+        _n24.Height = 22f;
+        _n24.OverflowX = OverflowMode.Hidden;
+        _n24.OverflowY = OverflowMode.Hidden;
+        _n24.Padding = new Vec4(4f, 4f, 4f, 4f);
         _n24.TextSize = 16f;
-        _n24.TextAlign = TextAlign.Center;
-        _n24.TextAlignV = LayoutAlign.Center;
         _n24.TextEllipsis = false;
-        _n22.AddChild(_n24);
+        _n24.Style = _s3;
+        _n23.AddChild(_n24);
         var _n25 = new Box();
-        _n25.Name = "fbBtn";
-        FbBtn = _n25;
+        _n25.Name = "BarFill";
+        BarFill = _n25;
 #if !DE_AOT
         _n25.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n25.DebugSourceLine = 32;
-        _n25.DebugCssClass = "fb-btn";
-        _n25.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n25.DebugCssLine = 251;
+        _n25.DebugSourceLine = 40;
 #endif
-        _n25.Layout = LayoutMode.Horizontal;
-        _n25.Width = 300f;
-        _n25.Height = 66f;
-        _n25.Spacing = 10f;
-        _n25.AlignChildren = LayoutAlign.Center;
-        _n25.JustifyChildren = LayoutJustify.Center;
+        _n25.Layout = LayoutMode.Vertical;
+        _n25.Width = 36f;
+        _n25.Height = 14f;
         _n25.TextSize = 16f;
-        _n25.TextAlign = TextAlign.Center;
-        _n25.TextAlignV = LayoutAlign.Center;
         _n25.TextEllipsis = false;
-        _n25.Style = _s6;
-        _n25.Clicked += _ => InvokeSafe("OnFacebook", OnFacebook);
-        _n25.Interactive = true;
+        _n25.Style = _s4;
         _n24.AddChild(_n25);
-        var _n26 = new Image();
-        _n26.Name = "img";
+        var _n26 = new Label();
+        _n26.Name = "span";
 #if !DE_AOT
         _n26.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n26.DebugSourceLine = 33;
-        _n26.DebugCssClass = "btn-icon fb-icon";
+        _n26.DebugSourceLine = 44;
+        _n26.DebugCssClass = "muted-text";
         _n26.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n26.DebugCssLine = 276;
+        _n26.DebugCssLine = 130;
 #endif
-        _n26.Width = 34f;
-        _n26.Height = 34f;
-        _n26.Margin = new Vec4(0f, 4f, 0f, 0f);
-        _n26.TextSize = 16f;
-        _n26.SpriteFit = SpriteFit.Contain;
+        _n26.TextSize = 22f;
+        _n26.TextAlign = TextAlign.Center;
         _n26.TextEllipsis = false;
-        _n26.Style = _s7;
-        _n26.Sprite = LoadSprite("shared/icons/facebook.svg");
-        _n25.AddChild(_n26);
-        var _n27 = new Label();
-        _n27.Name = "span";
+        _n26.FontName = "regular";
+        _n26.Style = _s5;
+        _ref_n26 = _n26;
+        _n23.AddChild(_n26);
+        var _n27 = new Box();
+        _n27.Name = "div";
 #if !DE_AOT
         _n27.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n27.DebugSourceLine = 34;
-        _n27.DebugCssClass = "fb-lbl";
-        _n27.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n27.DebugCssLine = 283;
+        _n27.DebugSourceLine = 47;
 #endif
-        _n27.TextSize = 30f;
+        _n27.Layout = LayoutMode.Vertical;
+        _n27.Spacing = 14f;
+        _n27.AlignChildren = LayoutAlign.Center;
+        _n27.TextSize = 16f;
+        _n27.TextAlign = TextAlign.Center;
         _n27.TextEllipsis = false;
-        _n27.FontName = "primary";
-        _n27.Style = _s8;
+        AttachAnim(_n27, _kf4, 0.36f, Ease.OutCubic, false, false, 0.48f);
         _ref_n27 = _n27;
-        _n25.AddChild(_n27);
+        _n22.AddChild(_n27);
         var _n28 = new Box();
-        _n28.Name = "appleBtn";
-        AppleBtn = _n28;
+        _n28.Name = "div";
 #if !DE_AOT
         _n28.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n28.DebugSourceLine = 36;
-        _n28.DebugCssClass = "apple-btn";
-        _n28.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n28.DebugCssLine = 289;
+        _n28.DebugSourceLine = 49;
 #endif
         _n28.Layout = LayoutMode.Horizontal;
-        _n28.Width = 300f;
-        _n28.Height = 66f;
-        _n28.Spacing = 10f;
+        _n28.Spacing = 18f;
         _n28.AlignChildren = LayoutAlign.Center;
         _n28.JustifyChildren = LayoutJustify.Center;
         _n28.TextSize = 16f;
         _n28.TextAlign = TextAlign.Center;
         _n28.TextAlignV = LayoutAlign.Center;
         _n28.TextEllipsis = false;
-        _n28.Style = _s9;
-        _n28.Clicked += _ => InvokeSafe("OnApple", OnApple);
-        _n28.Interactive = true;
-        _n24.AddChild(_n28);
-        var _n29 = new Image();
-        _n29.Name = "img";
+        _n27.AddChild(_n28);
+        var _n29 = new Box();
+        _n29.Name = "button";
 #if !DE_AOT
         _n29.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n29.DebugSourceLine = 37;
-        _n29.DebugCssClass = "btn-icon apple-icon";
+        _n29.DebugSourceLine = 50;
+        _n29.DebugCssClass = "button";
         _n29.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n29.DebugCssLine = 308;
+        _n29.DebugCssLine = 109;
 #endif
-        _n29.Width = 28f;
-        _n29.Height = 28f;
-        _n29.TextSize = 16f;
-        _n29.SpriteFit = SpriteFit.Contain;
+        _n29.Layout = LayoutMode.Horizontal;
+        _n29.Width = 300f;
+        _n29.Height = 64f;
+        _n29.Spacing = 10f;
+        _n29.AlignChildren = LayoutAlign.Center;
+        _n29.JustifyChildren = LayoutJustify.Center;
+        _n29.TextSize = 26f;
+        _n29.TextAlign = TextAlign.Center;
+        _n29.TextAlignV = LayoutAlign.Center;
         _n29.TextEllipsis = false;
-        _n29.Style = _s10;
-        _n29.Sprite = LoadSprite("shared/icons/apple.svg");
+        _n29.FontName = "primary";
+        _n29.Style = _s6;
+        _n29.Clicked += _ => InvokeSafe("OnFacebook", OnFacebook);
+        _n29.Interactive = true;
         _n28.AddChild(_n29);
-        var _n30 = new Label();
-        _n30.Name = "span";
+        var _n30 = new Image();
+        _n30.Name = "img";
 #if !DE_AOT
         _n30.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n30.DebugSourceLine = 38;
-        _n30.DebugCssClass = "apple-lbl";
-        _n30.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n30.DebugCssLine = 312;
+        _n30.DebugSourceLine = 52;
 #endif
-        _n30.TextSize = 24f;
+        _n30.Width = 38f;
+        _n30.Height = 38f;
+        _n30.Margin = new Vec4(0f, 2f, 0f, 0f);
+        _n30.TextSize = 16f;
         _n30.TextEllipsis = false;
-        _n30.FontName = "bold";
-        _n30.Style = _s11;
-        _ref_n30 = _n30;
-        _n28.AddChild(_n30);
-        var _n31 = new Box();
-        _n31.Name = "div";
+        _n30.Style = _s7;
+        _n30.Sprite = LoadSprite("shared/icons/facebook.svg");
+        _n29.AddChild(_n30);
+        var _n31 = new Label();
+        _n31.Name = "span";
 #if !DE_AOT
         _n31.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n31.DebugSourceLine = 41;
-        _n31.DebugCssClass = "or-row";
-        _n31.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n31.DebugCssLine = 318;
+        _n31.DebugSourceLine = 54;
 #endif
-        _n31.Layout = LayoutMode.Horizontal;
-        _n31.Width = 220f;
-        _n31.Spacing = 14f;
-        _n31.AlignChildren = LayoutAlign.Center;
-        _n31.JustifyChildren = LayoutJustify.Center;
-        _n31.TextSize = 16f;
-        _n31.TextAlign = TextAlign.Center;
-        _n31.TextAlignV = LayoutAlign.Center;
+        _n31.TextSize = 28f;
         _n31.TextEllipsis = false;
-        _n22.AddChild(_n31);
+        _n31.FontName = "primary";
+        _n31.Style = _s8;
+        _ref_n31 = _n31;
+        _n29.AddChild(_n31);
         var _n32 = new Box();
-        _n32.Name = "div";
+        _n32.Name = "button";
 #if !DE_AOT
         _n32.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n32.DebugSourceLine = 42;
-        _n32.DebugCssClass = "or-line";
+        _n32.DebugSourceLine = 58;
+        _n32.DebugCssClass = "button";
         _n32.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n32.DebugCssLine = 327;
+        _n32.DebugCssLine = 109;
 #endif
-        _n32.Layout = LayoutMode.Vertical;
-        _n32.Height = 1f;
-        _n32.Grow = 1f;
-        _n32.TextSize = 16f;
+        _n32.Layout = LayoutMode.Horizontal;
+        _n32.Width = 300f;
+        _n32.Height = 64f;
+        _n32.Spacing = 10f;
+        _n32.AlignChildren = LayoutAlign.Center;
+        _n32.JustifyChildren = LayoutJustify.Center;
+        _n32.TextSize = 26f;
+        _n32.TextAlign = TextAlign.Center;
+        _n32.TextAlignV = LayoutAlign.Center;
         _n32.TextEllipsis = false;
-        _n32.Style = _s12;
-        _n31.AddChild(_n32);
-        var _n33 = new Label();
-        _n33.Name = "span";
+        _n32.FontName = "primary";
+        _n32.Style = _s9;
+        _ref_n32 = _n32;
+        _n32.Clicked += _ => InvokeSafe("OnApple", OnApple);
+        _n32.Interactive = true;
+        _n28.AddChild(_n32);
+        var _n33 = new Image();
+        _n33.Name = "img";
 #if !DE_AOT
         _n33.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n33.DebugSourceLine = 43;
-        _n33.DebugCssClass = "or-label";
-        _n33.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n33.DebugCssLine = 333;
+        _n33.DebugSourceLine = 60;
 #endif
+        _n33.Width = 32f;
+        _n33.Height = 38f;
         _n33.TextSize = 16f;
         _n33.TextEllipsis = false;
-        _n33.FontName = "primary";
-        _n33.Style = _s13;
-        _ref_n33 = _n33;
-        _n31.AddChild(_n33);
-        var _n34 = new Box();
-        _n34.Name = "div";
+        _n33.Style = _s10;
+        _n33.Sprite = LoadSprite("shared/icons/apple.svg");
+        _n32.AddChild(_n33);
+        var _n34 = new Label();
+        _n34.Name = "span";
 #if !DE_AOT
         _n34.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n34.DebugSourceLine = 44;
-        _n34.DebugCssClass = "or-line";
-        _n34.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n34.DebugCssLine = 327;
+        _n34.DebugSourceLine = 61;
 #endif
-        _n34.Layout = LayoutMode.Vertical;
-        _n34.Height = 1f;
-        _n34.Grow = 1f;
-        _n34.TextSize = 16f;
+        _n34.TextSize = 28f;
         _n34.TextEllipsis = false;
-        _n34.Style = _s12;
-        _n31.AddChild(_n34);
+        _n34.FontName = "bold";
+        _n34.Style = _s11;
+        _ref_n34 = _n34;
+        _n32.AddChild(_n34);
         var _n35 = new Box();
-        _n35.Name = "guestBtn";
-        GuestBtn = _n35;
+        _n35.Name = "div";
 #if !DE_AOT
         _n35.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n35.DebugSourceLine = 46;
-        _n35.DebugCssClass = "guest-btn";
-        _n35.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n35.DebugCssLine = 339;
+        _n35.DebugSourceLine = 66;
 #endif
-        _n35.Width = 300f;
-        _n35.Height = 62f;
-        _n35.TextSize = 30f;
+        _n35.Layout = LayoutMode.Horizontal;
+        _n35.Width = 240f;
+        _n35.Spacing = 14f;
+        _n35.AlignChildren = LayoutAlign.Center;
+        _n35.JustifyChildren = LayoutJustify.Center;
+        _n35.TextSize = 16f;
         _n35.TextAlign = TextAlign.Center;
         _n35.TextAlignV = LayoutAlign.Center;
         _n35.TextEllipsis = false;
-        _n35.FontName = "bold";
-        _n35.Style = _s14;
-        _ref_n35 = _n35;
-        _n35.Clicked += _ => InvokeSafe("OnGuest", OnGuest);
-        _n35.Interactive = true;
-        _n22.AddChild(_n35);
-        var _n36 = new Label();
-        _n36.Name = "p";
+        _n27.AddChild(_n35);
+        var _n36 = new Box();
+        _n36.Name = "div";
 #if !DE_AOT
         _n36.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n36.DebugSourceLine = 50;
-        _n36.DebugCssClass = "agreement";
-        _n36.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n36.DebugCssLine = 356;
+        _n36.DebugSourceLine = 68;
 #endif
+        _n36.Layout = LayoutMode.Vertical;
+        _n36.Height = 2f;
+        _n36.Grow = 1f;
         _n36.TextSize = 16f;
-        _n36.TextAlign = TextAlign.Center;
         _n36.TextEllipsis = false;
-        _n36.FontName = "regular";
-        _n36.Style = _s15;
-        _n36.Text = "By logging in you accept our <b><u>Privacy Policy</u></b> and <b><u>Terms of use</u></b>";
-        _n0.AddChild(_n36);
+        _n36.Style = _s12;
+        _n35.AddChild(_n36);
         var _n37 = new Label();
         _n37.Name = "span";
 #if !DE_AOT
         _n37.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
-        _n37.DebugSourceLine = 51;
-        _n37.DebugCssClass = "version-lbl";
-        _n37.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
-        _n37.DebugCssLine = 363;
+        _n37.DebugSourceLine = 69;
 #endif
-        _n37.IgnoreLayout = true;
-        _n37.AnchorMin = new Vec2(1f, 1f);
-        _n37.AnchorMax = new Vec2(1f, 1f);
-        _n37.Pivot = new Vec2(1f, 1f);
-        _n37.AnchoredPos = new Vec2(-26f, -18f);
         _n37.TextSize = 16f;
         _n37.TextEllipsis = false;
-        _n37.FontName = "regular";
-        _n37.Style = _s16;
+        _n37.FontName = "primary";
+        _n37.Style = _s13;
         _ref_n37 = _n37;
-        _n0.AddChild(_n37);
+        _n35.AddChild(_n37);
+        var _n38 = new Box();
+        _n38.Name = "div";
+#if !DE_AOT
+        _n38.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
+        _n38.DebugSourceLine = 70;
+#endif
+        _n38.Layout = LayoutMode.Vertical;
+        _n38.Height = 2f;
+        _n38.Grow = 1f;
+        _n38.TextSize = 16f;
+        _n38.TextEllipsis = false;
+        _n38.Style = _s14;
+        _n35.AddChild(_n38);
+        var _n39 = new Box();
+        _n39.Name = "button";
+#if !DE_AOT
+        _n39.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
+        _n39.DebugSourceLine = 73;
+        _n39.DebugCssClass = "button";
+        _n39.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
+        _n39.DebugCssLine = 109;
+#endif
+        _n39.Layout = LayoutMode.Horizontal;
+        _n39.Width = 300f;
+        _n39.Height = 60f;
+        _n39.Spacing = 10f;
+        _n39.AlignChildren = LayoutAlign.Center;
+        _n39.JustifyChildren = LayoutJustify.Center;
+        _n39.TextSize = 26f;
+        _n39.TextAlign = TextAlign.Center;
+        _n39.TextAlignV = LayoutAlign.Center;
+        _n39.TextEllipsis = false;
+        _n39.FontName = "primary";
+        _n39.Style = _s15;
+        _ref_n39 = _n39;
+        _n39.Clicked += _ => InvokeSafe("OnGuest", OnGuest);
+        _n39.Interactive = true;
+        _n27.AddChild(_n39);
+        var _n40 = new Label();
+        _n40.Name = "span";
+#if !DE_AOT
+        _n40.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
+        _n40.DebugSourceLine = 81;
+        _n40.DebugCssClass = "muted-text";
+        _n40.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
+        _n40.DebugCssLine = 130;
+#endif
+        _n40.TextSize = 22f;
+        _n40.TextAlign = TextAlign.Center;
+        _n40.TextEllipsis = false;
+        _n40.FontName = "regular";
+        _n40.Style = _s16;
+        _ref_n40 = _n40;
+        _n0.AddChild(_n40);
+        var _n41 = new Label();
+        _n41.Name = "span";
+#if !DE_AOT
+        _n41.DebugSourceFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.html";
+        _n41.DebugSourceLine = 83;
+        _n41.DebugCssClass = "muted-text";
+        _n41.DebugCssFile = "C:\\Work\\digitoygames\\game_rd\\digiplay\\games\\ginrummy\\src\\features\\login\\LoginScreen.css";
+        _n41.DebugCssLine = 130;
+#endif
+        _n41.IgnoreLayout = true;
+        _n41.AnchorMin = new Vec2(1f, 1f);
+        _n41.AnchorMax = new Vec2(1f, 1f);
+        _n41.Pivot = new Vec2(1f, 1f);
+        _n41.AnchoredPos = new Vec2(-24f, -18f);
+        _n41.TextSize = 22f;
+        _n41.TextAlign = TextAlign.Center;
+        _n41.TextEllipsis = false;
+        _n41.FontName = "regular";
+        _n41.Style = _s17;
+        _ref_n41 = _n41;
+        _n0.AddChild(_n41);
     }
 
     protected override void SyncUi()
     {
         bool _v0_n = !ShowProgress;
-        if (!_v0_set || _v0 != _v0_n) { _v0_set = true; _v0 = _v0_n; _ref_n18.Visible = !_v0_n; }
+        if (!_v0_set || _v0 != _v0_n) { _v0_set = true; _v0 = _v0_n; _ref_n23.Visible = !_v0_n; }
         ulong _v1_nh = UiHash.Seed;
         _v1_nh = UiHash.Add(_v1_nh, StatusText);
-        if (!_v1_set || _v1_h != _v1_nh) { _v1_set = true; _v1_h = _v1_nh; _ref_n21.Text = (StatusText); }
+        if (!_v1_set || _v1_h != _v1_nh) { _v1_set = true; _v1_h = _v1_nh; _ref_n26.Text = (StatusText); }
         bool _v2_n = !ShowForm;
-        if (!_v2_set || _v2 != _v2_n) { _v2_set = true; _v2 = _v2_n; _ref_n22.Visible = !_v2_n; }
-        ulong _v3_nh = UiHash.Seed;
-        _v3_nh = UiHash.Add(_v3_nh, StatusText);
-        if (!_v3_set || _v3_h != _v3_nh) { _v3_set = true; _v3_h = _v3_nh; _ref_n23.Text = (StatusText); }
-        bool _v4_n = !HasError;
-        if (!_v4_set || _v4 != _v4_n) { _v4_set = true; _v4 = _v4_n; _ref_n23.Visible = !_v4_n; }
-        if (_v5_lv != Localize.Version) { _v5_lv = Localize.Version; _ref_n27.Text = Localize.Get("login.button.facebook"); }
-        if (_v6_lv != Localize.Version) { _v6_lv = Localize.Version; _ref_n30.Text = Localize.Get("login.button.apple"); }
-        if (_v7_lv != Localize.Version) { _v7_lv = Localize.Version; _ref_n33.Text = Localize.Get("login.or"); }
-        if (_v8_lv != Localize.Version) { _v8_lv = Localize.Version; _ref_n35.Text = Localize.Get("login.button.guest"); }
+        if (!_v2_set || _v2 != _v2_n) { _v2_set = true; _v2 = _v2_n; _ref_n27.Visible = !_v2_n; }
+        if (_v3_lv != Localize.Version) { _v3_lv = Localize.Version; _ref_n31.Text = Localize.Get("login.button.facebook"); }
+        bool _v4_n = !ShowAppleLogin;
+        if (!_v4_set || _v4 != _v4_n) { _v4_set = true; _v4 = _v4_n; _ref_n32.Visible = !_v4_n; }
+        if (_v5_lv != Localize.Version) { _v5_lv = Localize.Version; _ref_n34.Text = Localize.Get("login.button.apple"); }
+        if (_v6_lv != Localize.Version) { _v6_lv = Localize.Version; _ref_n37.Text = Localize.Get("login.or"); }
+        if (_v7_lv != Localize.Version) { _v7_lv = Localize.Version; _ref_n39.Text = Localize.Get("login.button.guest"); }
+        if (_v8_lv != Localize.Version) { _v8_lv = Localize.Version; _ref_n40.Text = Localize.Get("login.agreement"); }
         ulong _v9_nh = UiHash.Seed;
         _v9_nh = UiHash.Add(_v9_nh, VersionText);
-        if (!_v9_set || _v9_h != _v9_nh) { _v9_set = true; _v9_h = _v9_nh; _ref_n37.Text = (VersionText); }
+        if (!_v9_set || _v9_h != _v9_nh) { _v9_set = true; _v9_h = _v9_nh; _ref_n41.Text = (VersionText); }
     }
 
     static BoxStyle MakeStyle__s0()
@@ -874,11 +781,11 @@ public partial class LoginScreen : UiView
     static BoxStyle MakeStyle__s2()
     {
         var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
-        s.normal.overrides = (BoxLookFields)4111;
-        s.normal.look.fill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(16, 0, 32, 199), color2 = new Color(16, 0, 32, 199), color3 = new Color(16, 0, 32, 199), color4 = new Color(16, 0, 32, 199), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.border = new Vec4(2f, 2f, 2f, 2f);
-        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(107, 44, 168, 255), color2 = new Color(107, 44, 168, 255), color3 = new Color(107, 44, 168, 255), color4 = new Color(107, 44, 168, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(11f, 11f, 11f, 11f);
+        s.normal.overrides = (BoxLookFields)5120;
+        s.normal.look.fill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.border = new Vec4(0f, 0f, 0f, 0f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(0f, 0f, 0f, 0f);
         s.normal.look.shadowColor = new Color(0, 0, 0, 0);
         s.normal.look.shadowOffset = new Vec2(0f, 0f);
         s.normal.look.shadowBlur = 0f;
@@ -889,7 +796,7 @@ public partial class LoginScreen : UiView
         s.normal.look.textShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.textShadowOffset = new Vec2(0f, 0f);
         s.normal.look.textShadowBlur = 0f;
-        s.normal.look.scale = new Vec2(1f, 1f);
+        s.normal.look.scale = new Vec2(0.6f, 0.6f);
         s.normal.look.rotation = 0f;
         s.normal.look.opacity = 1f;
         return s;
@@ -898,11 +805,11 @@ public partial class LoginScreen : UiView
     static BoxStyle MakeStyle__s3()
     {
         var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
-        s.normal.overrides = (BoxLookFields)4105;
-        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Horizontal, color = new Color(5, 82, 255, 255), color2 = new Color(8, 166, 255, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
-        s.normal.look.border = new Vec4(0f, 0f, 0f, 0f);
-        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(7f, 7f, 7f, 7f);
+        s.normal.overrides = (BoxLookFields)4111;
+        s.normal.look.fill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(16, 0, 32, 199), color2 = new Color(16, 0, 32, 199), color3 = new Color(16, 0, 32, 199), color4 = new Color(16, 0, 32, 199), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.border = new Vec4(2f, 2f, 2f, 2f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 89), color2 = new Color(255, 255, 255, 89), color3 = new Color(255, 255, 255, 89), color4 = new Color(255, 255, 255, 89), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(11f, 11f, 11f, 11f);
         s.normal.look.shadowColor = new Color(0, 0, 0, 0);
         s.normal.look.shadowOffset = new Vec2(0f, 0f);
         s.normal.look.shadowBlur = 0f;
@@ -922,11 +829,11 @@ public partial class LoginScreen : UiView
     static BoxStyle MakeStyle__s4()
     {
         var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
-        s.normal.overrides = (BoxLookFields)4224;
-        s.normal.look.fill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.overrides = (BoxLookFields)4105;
+        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Horizontal, color = new Color(17, 82, 199, 255), color2 = new Color(43, 130, 255, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
         s.normal.look.border = new Vec4(0f, 0f, 0f, 0f);
         s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(0f, 0f, 0f, 0f);
+        s.normal.look.radius = new Vec4(7f, 7f, 7f, 7f);
         s.normal.look.shadowColor = new Color(0, 0, 0, 0);
         s.normal.look.shadowOffset = new Vec2(0f, 0f);
         s.normal.look.shadowBlur = 0f;
@@ -957,7 +864,7 @@ public partial class LoginScreen : UiView
         s.normal.look.shadowGrow = 0f;
         s.normal.look.innerShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.innerShadowBlur = 0f;
-        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 140, 158, 255), color2 = new Color(255, 140, 158, 255), color3 = new Color(255, 140, 158, 255), color4 = new Color(255, 140, 158, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 255), color2 = new Color(255, 255, 255, 255), color3 = new Color(255, 255, 255, 255), color4 = new Color(255, 255, 255, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
         s.normal.look.textShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.textShadowOffset = new Vec2(0f, 0f);
         s.normal.look.textShadowBlur = 0f;
@@ -969,12 +876,12 @@ public partial class LoginScreen : UiView
 
     static BoxStyle MakeStyle__s6()
     {
-        var s = new BoxStyle { transition = 0.14f, transitionEase = Ease.OutCubic };
-        s.normal.overrides = (BoxLookFields)4127;
-        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(8, 166, 255, 255), color2 = new Color(5, 82, 255, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
+        var s = new BoxStyle { transition = 0.24f, transitionEase = Ease.OutCubic };
+        s.normal.overrides = (BoxLookFields)4255;
+        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(43, 130, 255, 255), color2 = new Color(17, 82, 199, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
         s.normal.look.border = new Vec4(2f, 2f, 2f, 2f);
-        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(51, 196, 255, 255), color2 = new Color(51, 196, 255, 255), color3 = new Color(51, 196, 255, 255), color4 = new Color(51, 196, 255, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(15f, 15f, 15f, 15f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(108, 176, 255, 255), color2 = new Color(108, 176, 255, 255), color3 = new Color(108, 176, 255, 255), color4 = new Color(108, 176, 255, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(14f, 14f, 14f, 14f);
         s.normal.look.shadowColor = new Color(7, 40, 160, 140);
         s.normal.look.shadowOffset = new Vec2(0f, 8f);
         s.normal.look.shadowBlur = 20f;
@@ -1061,12 +968,12 @@ public partial class LoginScreen : UiView
 
     static BoxStyle MakeStyle__s9()
     {
-        var s = new BoxStyle { transition = 0.14f, transitionEase = Ease.OutCubic };
-        s.normal.overrides = (BoxLookFields)4127;
-        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(247, 247, 249, 255), color2 = new Color(201, 199, 203, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
+        var s = new BoxStyle { transition = 0.24f, transitionEase = Ease.OutCubic };
+        s.normal.overrides = (BoxLookFields)4255;
+        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 255), color2 = new Color(230, 232, 240, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
         s.normal.look.border = new Vec4(2f, 2f, 2f, 2f);
-        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(233, 233, 236, 255), color2 = new Color(233, 233, 236, 255), color3 = new Color(233, 233, 236, 255), color4 = new Color(233, 233, 236, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(15f, 15f, 15f, 15f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 255), color2 = new Color(255, 255, 255, 255), color3 = new Color(255, 255, 255, 255), color4 = new Color(255, 255, 255, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(14f, 14f, 14f, 14f);
         s.normal.look.shadowColor = new Color(0, 0, 0, 115);
         s.normal.look.shadowOffset = new Vec2(0f, 8f);
         s.normal.look.shadowBlur = 20f;
@@ -1117,7 +1024,7 @@ public partial class LoginScreen : UiView
         s.normal.look.shadowGrow = 0f;
         s.normal.look.innerShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.innerShadowBlur = 0f;
-        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(20, 20, 22, 255), color2 = new Color(20, 20, 22, 255), color3 = new Color(20, 20, 22, 255), color4 = new Color(20, 20, 22, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(18, 18, 24, 255), color2 = new Color(18, 18, 24, 255), color3 = new Color(18, 18, 24, 255), color4 = new Color(18, 18, 24, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
         s.normal.look.textShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.textShadowOffset = new Vec2(0f, 0f);
         s.normal.look.textShadowBlur = 0f;
@@ -1141,7 +1048,7 @@ public partial class LoginScreen : UiView
         s.normal.look.shadowGrow = 0f;
         s.normal.look.innerShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.innerShadowBlur = 0f;
-        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(20, 20, 22, 255), color2 = new Color(20, 20, 22, 255), color3 = new Color(20, 20, 22, 255), color4 = new Color(20, 20, 22, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(18, 18, 24, 255), color2 = new Color(18, 18, 24, 255), color3 = new Color(18, 18, 24, 255), color4 = new Color(18, 18, 24, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
         s.normal.look.textShadowColor = new Color(0, 0, 0, 0);
         s.normal.look.textShadowOffset = new Vec2(0f, 0f);
         s.normal.look.textShadowBlur = 0f;
@@ -1201,12 +1108,36 @@ public partial class LoginScreen : UiView
 
     static BoxStyle MakeStyle__s14()
     {
-        var s = new BoxStyle { transition = 0.14f, transitionEase = Ease.OutCubic };
+        var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
+        s.normal.overrides = (BoxLookFields)4097;
+        s.normal.look.fill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 89), color2 = new Color(255, 255, 255, 89), color3 = new Color(255, 255, 255, 89), color4 = new Color(255, 255, 255, 89), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.border = new Vec4(0f, 0f, 0f, 0f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(0, 0, 0, 0), color2 = new Color(0, 0, 0, 0), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(0f, 0f, 0f, 0f);
+        s.normal.look.shadowColor = new Color(0, 0, 0, 0);
+        s.normal.look.shadowOffset = new Vec2(0f, 0f);
+        s.normal.look.shadowBlur = 0f;
+        s.normal.look.shadowGrow = 0f;
+        s.normal.look.innerShadowColor = new Color(0, 0, 0, 0);
+        s.normal.look.innerShadowBlur = 0f;
+        s.normal.look.textFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(255, 255, 255, 255), color2 = new Color(255, 255, 255, 255), color3 = new Color(255, 255, 255, 255), color4 = new Color(255, 255, 255, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.textShadowColor = new Color(0, 0, 0, 0);
+        s.normal.look.textShadowOffset = new Vec2(0f, 0f);
+        s.normal.look.textShadowBlur = 0f;
+        s.normal.look.scale = new Vec2(1f, 1f);
+        s.normal.look.rotation = 0f;
+        s.normal.look.opacity = 1f;
+        return s;
+    }
+
+    static BoxStyle MakeStyle__s15()
+    {
+        var s = new BoxStyle { transition = 0.24f, transitionEase = Ease.OutCubic };
         s.normal.overrides = (BoxLookFields)4255;
-        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(108, 11, 176, 255), color2 = new Color(71, 1, 130, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
+        s.normal.look.fill = new Gradient { type = GradientType.Linear, direction = GradientDirection.Vertical, color = new Color(110, 45, 168, 255), color2 = new Color(72, 24, 120, 255), color3 = new Color(0, 0, 0, 0), color4 = new Color(0, 0, 0, 0), stops = 2, stop3 = 0f, stop4 = 0f };
         s.normal.look.border = new Vec4(2f, 2f, 2f, 2f);
-        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(141, 48, 217, 255), color2 = new Color(141, 48, 217, 255), color3 = new Color(141, 48, 217, 255), color4 = new Color(141, 48, 217, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
-        s.normal.look.radius = new Vec4(15f, 15f, 15f, 15f);
+        s.normal.look.borderFill = new Gradient { type = GradientType.Solid, direction = GradientDirection.Vertical, color = new Color(168, 108, 224, 255), color2 = new Color(168, 108, 224, 255), color3 = new Color(168, 108, 224, 255), color4 = new Color(168, 108, 224, 255), stops = 2, stop3 = 0.5f, stop4 = 0.75f };
+        s.normal.look.radius = new Vec4(14f, 14f, 14f, 14f);
         s.normal.look.shadowColor = new Color(24, 0, 56, 166);
         s.normal.look.shadowOffset = new Vec2(0f, 8f);
         s.normal.look.shadowBlur = 20f;
@@ -1243,7 +1174,7 @@ public partial class LoginScreen : UiView
         return s;
     }
 
-    static BoxStyle MakeStyle__s15()
+    static BoxStyle MakeStyle__s16()
     {
         var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
         s.normal.overrides = (BoxLookFields)4224;
@@ -1267,7 +1198,7 @@ public partial class LoginScreen : UiView
         return s;
     }
 
-    static BoxStyle MakeStyle__s16()
+    static BoxStyle MakeStyle__s17()
     {
         var s = new BoxStyle { transition = 0f, transitionEase = Ease.OutCubic };
         s.normal.overrides = (BoxLookFields)4224;

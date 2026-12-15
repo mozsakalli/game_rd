@@ -38,6 +38,7 @@ public static class UiCompiler
         public readonly Dictionary<string, string> ClipNameToVar = new(StringComparer.Ordinal);
         public readonly List<string> SyncFields = new();
         public readonly List<string> SyncLines = new();
+        public readonly List<CssStyleSheet.MatchNode> Ancestors = new();
         public readonly StringBuilder BuildBody = new();
         public string SlotField;
 
@@ -59,7 +60,9 @@ public static class UiCompiler
         HashSet<string> knownLocKeys = null,
         string sourceDirRel = null,
         string htmlSourcePath = null,
-        string cssSourcePath = null)
+        string cssSourcePath = null,
+        bool hasCustomBase = false,
+        string baseClass = "UiView")
     {
         var result = new UiCompileResult { ClassName = className };
         string combinedCss = string.IsNullOrEmpty(globalTokensCss)
@@ -86,7 +89,7 @@ public static class UiCompiler
         for (int i = 0; i < doc.Children.Count; i++)
             EmitElement(ctx, doc.Children[i], "this");
 
-        result.GeneratedCode = AssembleClass(ctx, ns);
+        result.GeneratedCode = AssembleClass(ctx, ns, hasCustomBase, baseClass);
         return result;
     }
 
@@ -111,8 +114,10 @@ public static class UiCompiler
 
         el.Attrs.TryGetValue("class", out string cls);
         el.Attrs.TryGetValue("style", out string inlineStyle);
+        el.Attrs.TryGetValue("id", out string elId);
+        ctx.Ancestors.Add(new CssStyleSheet.MatchNode(el.Tag, elId, cls));
 
-        string csharpType = ResolveNodeType(ctx.Sheet, el, cls, inlineStyle, out bool isCustomComponent);
+        string csharpType = ResolveNodeType(ctx.Sheet, el, cls, inlineStyle, ctx.Ancestors, out bool isCustomComponent);
         string varName = ctx.NextNodeVar();
         ctx.BuildBody.AppendLine($"        var {varName} = new {csharpType}();");
 
@@ -152,11 +157,10 @@ public static class UiCompiler
         }
 
         // Standart HTML varsayilanlari + CSS layout ozellikleri
-        if (!isCustomComponent || !string.IsNullOrWhiteSpace(cls) || !string.IsNullOrWhiteSpace(inlineStyle))
-            EmitLayoutProps(ctx, varName, el.Tag, isCustomComponent, cls, inlineStyle);
+        EmitLayoutProps(ctx, varName, el.Tag, isCustomComponent, cls, inlineStyle);
 
         // background-image: url("...") runtime sprite + asset dogrulama
-        string bgImg = ctx.Sheet.ResolveBackgroundImage(cls, inlineStyle);
+        string bgImg = ctx.Sheet.ResolveBackgroundImage(cls, inlineStyle, ctx.Ancestors);
         if (!string.IsNullOrEmpty(bgImg))
         {
             bgImg = DependencyGraph.ResolveAssetKey(bgImg, ctx.SourceDirRel);
@@ -166,25 +170,17 @@ public static class UiCompiler
             ctx.BuildBody.AppendLine($"        {varName}.Sprite = LoadSprite({Quote(bgImg)});");
         }
 
-        // Paylasilan BoxStyle (normal + :active/:disabled/.selected + transition)
-        if (!string.IsNullOrWhiteSpace(cls))
+        // Paylasilan BoxStyle (normal + :active/:disabled/.selected + transition + inline style + tag/descendant)
+        var bs = ctx.Sheet.ResolveBoxStyle(cls, inlineStyle, ctx.Ancestors);
+        if (bs != null)
         {
-            var bs = ctx.Sheet.ResolveBoxStyle(cls);
-            if (bs != null)
-            {
-                string styleKey = cls.Trim();
-                if (!ctx.StyleKeyToVar.TryGetValue(styleKey, out string sVar))
-                {
-                    sVar = "_s" + ctx.Styles.Count;
-                    ctx.StyleKeyToVar[styleKey] = sVar;
-                    ctx.Styles.Add((sVar, bs));
-                }
-                ctx.BuildBody.AppendLine($"        {varName}.Style = {sVar};");
-            }
+            string sVar = "_s" + ctx.Styles.Count;
+            ctx.Styles.Add((sVar, bs));
+            ctx.BuildBody.AppendLine($"        {varName}.Style = {sVar};");
         }
 
         // @keyframes animation
-        var anim = ctx.Sheet.ResolveAnimation(cls, inlineStyle);
+        var anim = ctx.Sheet.ResolveAnimation(cls, inlineStyle, ctx.Ancestors);
         if (anim != null && ctx.Sheet.Keyframes.TryGetValue(anim.Name, out var clip))
         {
             if (!ctx.ClipNameToVar.TryGetValue(anim.Name, out string cVar))
@@ -194,7 +190,24 @@ public static class UiCompiler
                 ctx.Clips.Add((cVar, clip));
             }
             ctx.BuildBody.AppendLine(
-                $"        AttachAnim({varName}, {cVar}, {F(anim.Duration)}, Ease.{anim.Ease}, {B(anim.Loop)}, {B(anim.Alternate)});");
+                $"        AttachAnim({varName}, {cVar}, {F(anim.Duration)}, Ease.{anim.Ease}, {B(anim.Loop)}, {B(anim.Alternate)}, {F(anim.Delay)});");
+        }
+
+        // CSS filter: shine(...) / grayscale(...) / vignette(...) / url("...fx") -> PixelEffect zinciri
+        var flt = ctx.Sheet.ResolveFilter(cls, inlineStyle, ctx.Ancestors);
+        if (flt != null && flt.EffectKeys.Count > 0)
+        {
+            ctx.BuildBody.AppendLine($"        {varName}.Effects = new List<PixelEffect>();");
+            for (int fi = 0; fi < flt.EffectKeys.Count; fi++)
+            {
+                string fxKey = flt.EffectKeys[fi].StartsWith("shared/", StringComparison.OrdinalIgnoreCase)
+                    ? flt.EffectKeys[fi]
+                    : DependencyGraph.ResolveAssetKey(flt.EffectKeys[fi], ctx.SourceDirRel);
+                ctx.Result.ReferencedAssets.Add(fxKey);
+                ctx.BuildBody.AppendLine($"        if (LoadEffect({Quote(fxKey)}) is PixelEffect _fx_{varName}_{fi}) {varName}.Effects.Add(_fx_{varName}_{fi});");
+            }
+            if (flt.FxParams.x != 0f || flt.FxParams.y != 0f || flt.FxParams.z != 0f || flt.FxParams.w != 0f)
+                ctx.BuildBody.AppendLine($"        {varName}.FxParams = {V4(flt.FxParams)};");
         }
 
         // <img src="..."> runtime sprite + asset dogrulama
@@ -363,6 +376,7 @@ public static class UiCompiler
             for (int i = 0; i < el.Children.Count; i++)
                 EmitElement(ctx, el.Children[i], childParent);
         }
+        ctx.Ancestors.RemoveAt(ctx.Ancestors.Count - 1);
     }
 
     static string EnsureSyncTargetField(EmitCtx ctx, string csharpType, string varName)
@@ -396,7 +410,7 @@ public static class UiCompiler
             }
         }
 
-        ctx.Sheet.ApplyTo(probe, cls, inlineStyle);
+        ctx.Sheet.ApplyTo(probe, cls, inlineStyle, ctx.Ancestors);
 
         if (probe.Layout != def.Layout) ctx.BuildBody.AppendLine($"        {varName}.Layout = LayoutMode.{probe.Layout};");
         if (probe.Reverse != def.Reverse) ctx.BuildBody.AppendLine($"        {varName}.Reverse = {B(probe.Reverse)};");
@@ -416,6 +430,7 @@ public static class UiCompiler
         if (probe.OverflowY != def.OverflowY) ctx.BuildBody.AppendLine($"        {varName}.OverflowY = OverflowMode.{probe.OverflowY};");
         if (probe.IgnoreLayout != def.IgnoreLayout) ctx.BuildBody.AppendLine($"        {varName}.IgnoreLayout = {B(probe.IgnoreLayout)};");
         if (probe.SortingOrder != def.SortingOrder) ctx.BuildBody.AppendLine($"        {varName}.SortingOrder = {probe.SortingOrder};");
+        if (probe.BlocksRaycast != def.BlocksRaycast) ctx.BuildBody.AppendLine($"        {varName}.BlocksRaycast = {B(probe.BlocksRaycast)};");
         if (!probe.Visible) ctx.BuildBody.AppendLine($"        {varName}.Visible = false;");
         if (NotEq(probe.Padding, def.Padding)) ctx.BuildBody.AppendLine($"        {varName}.Padding = {V4(probe.Padding)};");
         if (NotEq(probe.Margin, def.Margin)) ctx.BuildBody.AppendLine($"        {varName}.Margin = {V4(probe.Margin)};");
@@ -439,7 +454,7 @@ public static class UiCompiler
         }
     }
 
-    static string AssembleClass(EmitCtx ctx, string ns)
+    static string AssembleClass(EmitCtx ctx, string ns, bool hasCustomBase = false, string baseClass = "UiView")
     {
         var sb = new StringBuilder(4096);
         sb.AppendLine("// <auto-generated by Digiplay.Build.UiCompiler — do not edit manually>");
@@ -452,7 +467,9 @@ public static class UiCompiler
             sb.AppendLine($"namespace {ns};");
             sb.AppendLine();
         }
-        sb.AppendLine($"public partial class {ctx.ClassName} : UiView");
+        sb.AppendLine(hasCustomBase || string.IsNullOrEmpty(baseClass)
+            ? $"public partial class {ctx.ClassName}"
+            : $"public partial class {ctx.ClassName} : {baseClass}");
         sb.AppendLine("{");
 
         // Paylasilan BoxStyle static alanlari
@@ -469,7 +486,7 @@ public static class UiCompiler
             for (int s = 0; s < clip.Stops.Length; s++)
             {
                 ref readonly var st = ref clip.Stops[s];
-                sb.Append($", new KeyframeStop({F(st.Offset)}, (KeyframeMask){(int)st.Mask}, {F(st.Opacity)}, {F(st.ScaleX)}, {F(st.ScaleY)}, {F(st.Rotation)})");
+                sb.Append($", new KeyframeStop({F(st.Offset)}, (KeyframeMask){(int)st.Mask}, {F(st.Opacity)}, {F(st.ScaleX)}, {F(st.ScaleY)}, {F(st.Rotation)}, {F(st.TranslateX)}, {F(st.TranslateY)}, {F(st.TranslateXPct)}, {F(st.TranslateYPct)})");
             }
             sb.AppendLine(");");
         }
@@ -545,17 +562,16 @@ public static class UiCompiler
         sb.AppendLine($"        {target}.look.opacity = {F(l.opacity)};");
     }
 
-    static string ResolveNodeType(CssStyleSheet sheet, HtmlElement el, string cls, string inlineStyle, out bool isCustom)
+    static string ResolveNodeType(CssStyleSheet sheet, HtmlElement el, string cls, string inlineStyle, IReadOnlyList<CssStyleSheet.MatchNode> chain, out bool isCustom)
     {
         isCustom = false;
         switch (el.Tag)
         {
             case "div":
                 // Standart HTML: CSS'te overflow: scroll / auto varsa otomatik ScrollBox uretilir.
-                if (!string.IsNullOrWhiteSpace(cls) || !string.IsNullOrWhiteSpace(inlineStyle))
                 {
                     var probe = new Box();
-                    sheet.ApplyTo(probe, cls, inlineStyle);
+                    sheet.ApplyTo(probe, cls, inlineStyle, chain);
                     if (probe.OverflowX == OverflowMode.Scroll || probe.OverflowY == OverflowMode.Scroll)
                         return "ScrollBox";
                 }

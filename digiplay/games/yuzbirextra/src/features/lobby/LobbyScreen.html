@@ -1,0 +1,175 @@
+<div id="root">
+  <img src="./sprites/Lobby-Background.png"
+    style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: cover;" />
+
+  <!-- UST SATIR: Profil (Sol) | Chips + Magaza (Orta) | Watch&Win + Settings (Sag) -->
+  <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; height: 84px;">
+    <!-- Profil Blogu -->
+    <div class="tap" onclick="OnOpenProfile"
+      style="display: flex; flex-direction: row; align-items: center; gap: 12px;">
+      <div style="width: 76px; height: 76px; display: flex; align-items: center; justify-content: center;">
+        <img src="./sprites/Avatar_Bg.png" style="position: absolute; left: 0; top: 0; width: 76px; height: 76px;" />
+        <img src="./sprites/avatar-default.png" style="position: absolute; left: 6px; top: 6px; width: 64px; height: 64px;" />
+        <img src="./sprites/Avatar_Frame.png" style="position: absolute; left: 0; top: 0; width: 76px; height: 76px;" />
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <span style="font-family: bold; font-size: 22px; color: #ffffff;">{Nick}</span>
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 8px;">
+          <div style="display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 2px 10px; background: rgba(10, 24, 50, 0.85); border: 1px solid #f0c351; border-radius: 10px;">
+            <img src="./sprites/ico-xp.png" style="width: 16px; height: 16px;" />
+            <span style="font-family: bold; font-size: 15px; color: #ffd659;">{LevelText}</span>
+          </div>
+          <div style="width: 134px; height: 16px; padding: 2px; background: rgba(6, 16, 36, 0.85); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; overflow: hidden;">
+            <div id="XpFill" style="width: 72px; height: 10px; background: linear-gradient(to right, #38b6ff, #7ce4ff); border-radius: 5px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chips + Magaza -->
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 6px 8px 6px 14px; background: rgba(6, 18, 40, 0.78); border: 2px solid rgba(229, 183, 74, 0.7); border-radius: 28px;">
+      <img src="./sprites/Chip_Lobby.png" style="width: 44px; height: 44px; background-size: contain;" />
+      <span style="font-family: primary; font-size: 28px; color: #ffd659; min-width: 110px;">{CoinsText}</span>
+      <button class="tap" onclick="OnOpenShop" data-loc="lobby.shop"
+        style="width: 136px; height: 46px; background: linear-gradient(#34b856, #1b7f36); border: 2px solid #7be395; border-radius: 22px; font-family: primary; font-size: 20px; color: #ffffff;">
+        MAĞAZA
+      </button>
+    </div>
+
+    <!-- Watch & Win + Settings -->
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 14px;">
+      <button class="tap" onclick="OnWatchAd"
+        style="display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 8px 16px; background: linear-gradient(#8e2de2, #4a00e0); border: 2px solid #c58cff; border-radius: 18px;">
+        <img src="./sprites/ico-watchwin-cine-1.png" style="width: 34px; height: 30px; background-size: contain;" />
+        <span data-loc="lobby.watch_win" style="font-family: primary; font-size: 18px; color: #ffffff;">İZLE KAZAN</span>
+      </button>
+      <button class="tap" onclick="OnOpenSettings"
+        style="width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; background: rgba(10, 26, 54, 0.78); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 16px;">
+        <img src="./sprites/ico-settings-lobby.png" style="width: 34px; height: 34px;" />
+      </button>
+    </div>
+  </div>
+
+  <!-- ORTA ALAN: Sol Menu (Hemen Oyna + Masa Kur/Filtre + TOP 25) | Sag Masa Listesi + Oda Slider -->
+  <div style="flex: 1; display: flex; flex-direction: row; align-items: stretch; gap: 22px; padding: 14px 0;">
+    <!-- Sol Menu -->
+    <div style="width: 332px; display: flex; flex-direction: column; gap: 12px;">
+      <button class="tap" onclick="OnPlayNow"
+        style="width: 332px; height: 108px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: linear-gradient(#37c95d, #198235); border: 3px solid #8ef2a8; border-radius: 20px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); filter: shine(0.35, 0.22, 6.0, 0.35);">
+        <span data-loc="lobby.play" style="font-family: primary; font-size: 34px; color: #ffffff;">HEMEN OYNA</span>
+        <div style="display: flex; flex-direction: row; align-items: center; gap: 6px;">
+          <img src="./sprites/img-people.png" style="width: 18px; height: 14px; background-size: contain;" />
+          <span style="font-family: bold; font-size: 14px; color: rgba(255, 255, 255, 0.92);">{OnlineText}</span>
+        </div>
+      </button>
+
+      <div style="display: flex; flex-direction: row; gap: 10px; width: 332px;">
+        <button class="tap" onclick="OnCreateTable"
+          style="flex: 1; height: 58px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(#2663c7, #153c82); border: 2px solid #66a0ff; border-radius: 14px;">
+          <img src="./sprites/ico-plus.png" style="width: 20px; height: 20px;" />
+          <span data-loc="lobby.create_table" style="font-family: primary; font-size: 19px; color: #ffffff;">MASA KUR</span>
+        </button>
+        <button class="tap" onclick="OnFilterTables"
+          style="flex: 1; height: 58px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(#2663c7, #153c82); border: 2px solid #66a0ff; border-radius: 14px;">
+          <img src="./sprites/ico-filter.png" style="width: 20px; height: 20px;" />
+          <span data-loc="lobby.filter" style="font-family: primary; font-size: 19px; color: #ffffff;">FİLTRE</span>
+        </button>
+      </div>
+
+      <!-- TOP 25 Liderlik Karti -->
+      <div class="tap" onclick="OnOpenLeaderboard"
+        style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: linear-gradient(#1b3f75, #0e2447); border: 2px solid #e5b74a; border-radius: 18px;">
+        <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%;">
+          <span data-loc="lobby.top25" style="font-family: primary; font-size: 24px; color: #ffd659;">TOP 25</span>
+          <img src="./sprites/ico-cup.png" style="width: 34px; height: 38px; background-size: contain;" />
+        </div>
+        <div class="leader-row">
+          <img src="./sprites/ico-rank-first.png" style="width: 24px; height: 24px;" />
+          <span style="font-family: bold; font-size: 15px; color: #ffd659;">{Leader1}</span>
+        </div>
+        <div class="leader-row">
+          <img src="./sprites/ico-rank-second.png" style="width: 24px; height: 24px;" />
+          <span style="font-family: bold; font-size: 15px; color: #e2e8f5;">{Leader2}</span>
+        </div>
+        <div class="leader-row">
+          <img src="./sprites/ico-rank-third.png" style="width: 24px; height: 24px;" />
+          <span style="font-family: bold; font-size: 15px; color: #f0b37e;">{Leader3}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sag Ana Alan: Masa Listesi + Oda Slider -->
+    <div style="flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center;">
+        <span hidden="{HasTable0}" style="font-family: regular; font-size: 20px; color: rgba(255, 255, 255, 0.72);">{TablesStatusText}</span>
+        <div style="display: flex; flex-direction: row; justify-content: center; gap: 16px;">
+          <div class="table-card" hidden="{!HasTable0}">
+            <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-family: bold; font-size: 18px; color: #ffffff;">{Table0Title}</span>
+              <span style="font-family: bold; font-size: 16px; color: #ffd659;">{Table0Bet}</span>
+            </div>
+            <img src="./sprites/img-tablethumb.png" style="width: 150px; height: 82px; background-size: contain;" />
+            <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-family: regular; font-size: 15px; color: #9ec5ff;">{Table0Players}</span>
+              <button class="tap" onclick="OnJoinTable0" data-loc="lobby.sit"
+                style="width: 108px; height: 36px; background: linear-gradient(#34b856, #1b7f36); border: 2px solid #7be395; border-radius: 10px; font-family: primary; font-size: 17px; color: #ffffff;">OTUR</button>
+            </div>
+          </div>
+
+          <div class="table-card" hidden="{!HasTable1}">
+            <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-family: bold; font-size: 18px; color: #ffffff;">{Table1Title}</span>
+              <span style="font-family: bold; font-size: 16px; color: #ffd659;">{Table1Bet}</span>
+            </div>
+            <img src="./sprites/img-tablethumb.png" style="width: 150px; height: 82px; background-size: contain;" />
+            <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%;">
+              <span style="font-family: regular; font-size: 15px; color: #9ec5ff;">{Table1Players}</span>
+              <button class="tap" onclick="OnJoinTable1" data-loc="lobby.sit"
+                style="width: 108px; height: 36px; background: linear-gradient(#34b856, #1b7f36); border: 2px solid #7be395; border-radius: 10px; font-family: primary; font-size: 17px; color: #ffffff;">OTUR</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Oda / Lobi Secici Slider -->
+      <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; height: 74px; padding: 0 18px; background: rgba(6, 18, 40, 0.82); border: 2px solid rgba(229, 183, 74, 0.55); border-radius: 18px;">
+        <button class="tap" onclick="OnPrevLobby"
+          style="width: 52px; height: 48px; background: rgba(38, 99, 199, 0.55); border: 2px solid #66a0ff; border-radius: 12px; font-family: primary; font-size: 26px; color: #ffffff;">&lt;</button>
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 2px;">
+          <span style="font-family: primary; font-size: 26px; color: #ffd659;">{ActiveLobbyTitle}</span>
+          <span style="font-family: regular; font-size: 14px; color: rgba(255, 255, 255, 0.8);">{ActiveLobbyBetText}</span>
+        </div>
+        <button class="tap" onclick="OnNextLobby"
+          style="width: 52px; height: 48px; background: rgba(38, 99, 199, 0.55); border: 2px solid #66a0ff; border-radius: 12px; font-family: primary; font-size: 26px; color: #ffffff;">&gt;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ALT SATIR: Arkadaslar + Mesajlar (Sol) | Gunluk Bonus + Muzik (Sag) -->
+  <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; height: 72px;">
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 14px;">
+      <button class="tap" onclick="OnOpenFriends"
+        style="width: 66px; height: 66px; display: flex; align-items: center; justify-content: center; background: rgba(10, 26, 54, 0.82); border: 2px solid #4e7bc0; border-radius: 18px;">
+        <img src="./sprites/ico-friends.png" style="width: 38px; height: 38px;" />
+        <span class="badge" hidden="{!HasFriendsBadge}">{FriendsBadgeText}</span>
+      </button>
+      <button class="tap" onclick="OnOpenInbox"
+        style="width: 66px; height: 66px; display: flex; align-items: center; justify-content: center; background: rgba(10, 26, 54, 0.82); border: 2px solid #4e7bc0; border-radius: 18px;">
+        <img src="./sprites/ico-mail.png" style="width: 38px; height: 38px;" />
+        <span class="badge" hidden="{!HasInboxBadge}">{InboxBadgeText}</span>
+      </button>
+    </div>
+
+    <div style="display: flex; flex-direction: row; align-items: center; gap: 14px;">
+      <button class="tap" onclick="OnOpenDailyBonus"
+        style="display: flex; flex-direction: row; align-items: center; gap: 10px; height: 62px; padding: 0 20px; background: linear-gradient(#f2b938, #c97d10); border: 2px solid #ffe48a; border-radius: 18px;">
+        <img src="./sprites/LobbyScene_BonusCoins.png" style="width: 44px; height: 40px; background-size: contain;" />
+        <span style="font-family: primary; font-size: 22px; color: #ffffff;">{DailyBonusBtnText}</span>
+      </button>
+      <button class="tap" onclick="OnToggleMusic"
+        style="width: 62px; height: 62px; display: flex; align-items: center; justify-content: center; background: rgba(10, 26, 54, 0.82); border: 2px solid #4e7bc0; border-radius: 18px;">
+        <img src="./sprites/ico-music-large.png" style="width: 34px; height: 34px;" />
+      </button>
+    </div>
+  </div>
+</div>

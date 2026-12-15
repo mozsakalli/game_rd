@@ -1,0 +1,64 @@
+key,en,tr,es,de,fr
+login.button.facebook,CONNECT,BAĞLAN,CONECTAR,VERBINDEN,CONNECTER
+login.button.apple,Sign in with Apple,Apple ile giriş yap,Iniciar sesión con Apple,Mit Apple anmelden,Connexion avec Apple
+login.button.guest,LOGIN AS GUEST,MİSAFİR OLARAK OYNA,JUGAR COMO INVITADO,ALS GAST SPIELEN,JOUER EN INVITÉ
+login.or,OR,VEYA,O,ODER,OU
+login.agreement,"By logging in you accept our Privacy Policy and Terms of Use","Giriş yaparak Gizlilik Politikamızı ve Kullanım Koşullarımızı kabul etmiş olursun.","Al iniciar sesión aceptas nuestra Política de privacidad y Términos de uso.","Mit der Anmeldung akzeptierst du unsere Datenschutzrichtlinie und Nutzungsbedingungen.","En vous connectant, vous acceptez notre Politique de confidentialité et Conditions d'utilisation."
+login.choose,Choose a sign-in method,Bir giriş yöntemi seç,Elige un método de acceso,Anmeldemethode wählen,Choisissez une connexion
+login.connecting,Connecting to server...,Sunucuya bağlanıyor...,Conectando al servidor...,Verbinde mit Server...,Connexion au serveur...
+login.authenticating,Signing in...,Giriş yapılıyor...,Iniciando sesión...,Anmeldung läuft...,Authentification...
+login.loading,Loading player data...,Oyuncu verileri yükleniyor...,Cargando datos...,Spielerdaten werden geladen...,Chargement des données...
+login.ready,Ready!,Hazır!,¡Listo!,Bereit!,Prêt !
+login.error_connect,"Connection failed. Please check your internet.","Bağlantı başarısız. İnternetinizi kontrol edin.","Error de conexión.","Verbindung fehlgeschlagen.","Échec de connexion."
+login.error_auth,"Sign-in error. Please try again.","Giriş hatası. Lütfen tekrar deneyin.","Error de acceso.","Anmeldefehler.","Erreur de connexion."
+login.banned,Account suspended.,Hesap askıya alındı.,Cuenta suspendida.,Konto gesperrt.,Compte suspendu.
+login.conflict,Account conflict detected.,Hesap çakışması algılandı.,Conflicto de cuenta.,Kontokonflikt erkannt.,Conflit de compte.
+login.retry,TRY AGAIN,TEKRAR DENE,REINTENTAR,ERNEUT VERSUCHEN,RÉESSAYER
+login.force_update.title,Update Required,Güncelleme Gerekli,Actualización requerida,Update erforderlich,Mise à jour requise
+login.force_update.body,"A new version of the game is available. Please update to continue.","Oyunun yeni bir sürümü mevcut. Devam etmek için lütfen güncelleyin.","Hay una nueva versión disponible. Actualiza para continuar.","Eine neue Version ist verfügbar. Bitte aktualisiere, um fortzufahren.","Une nouvelle version est disponible. Veuillez mettre à jour pour continuer."
+login.force_update.btn,UPDATE NOW,ŞİMDİ GÜNCELLE,ACTUALIZAR,AKTUALISIEREN,METTRE À JOUR
+login.maintenance.title,Maintenance,Bakım Çalışması,Mantenimiento,Wartung,Maintenance
+login.maintenance.body,"Our servers are currently under maintenance. Please try again shortly.","Sunucularımız şu anda bakımda. Lütfen kısa süre sonra tekrar deneyin.","Nuestros servidores están en mantenimiento. Inténtalo de nuevo pronto.","Unsere Server werden gerade gewartet. Bitte versuche es gleich erneut.","Nos serveurs sont en maintenance. Veuillez réessayer bientôt."
+login.privacy.title,Policy Updated,Politika Güncellendi,Política actualizada,Richtlinie aktualisiert,Politique mise à jour
+login.privacy.body,"Our Privacy Policy and Terms of Use have been updated. Please accept to continue.","Gizlilik Politikamız ve Kullanım Koşullarımız güncellendi. Devam etmek için lütfen kabul edin.","Nuestra Política de privacidad y Términos han sido actualizados. Acepta para continuar.","Unsere Datenschutzrichtlinie wurde aktualisiert. Bitte akzeptiere, um fortzufahren.","Notre Politique de confidentialité a été mise à jour. Veuillez accepter pour continuer."
+login.privacy.accept,ACCEPT,KABUL ET,ACEPTAR,AKZEPTIEREN,ACCEPTER
+login.privacy.cancel,CANCEL,İPTAL,CANCELAR,ABBRECHEN,ANNULER
+login.banned.title,Account Suspended,Hesap Askıya Alındı,Cuenta suspendida,Konto gesperrt,Compte suspendu
+login.conflict.title,Choose Account,Hesap Seç,Elegir cuenta,Konto wählen,Choisir un compte
+login.conflict.body,"Two accounts were found for this login. Which one do you want to keep?","Bu giriş için iki hesap bulundu. Hangisini kullanmak istersin?","Se encontraron dos cuentas. ¿Cuál deseas conservar?","Für diese Anmeldung wurden zwei Konten gefunden. Welches möchtest du behalten?","Deux comptes ont été trouvés. Lequel souhaitez-vous garder ?"
+login.conflict.current,Current Device,Mevcut Cihaz,Dispositivo actual,Aktuelles Gerät,Appareil actuel
+login.conflict.target,Social Account,Sosyal Hesap,Cuenta social,Soziales Konto,Compte social
+login.conflict.keep,KEEP THIS,BUNU KORU,CONSERVAR,BEHALTEN,GARDER
+login.conflict.switch,SWITCH,GEÇİŞ YAP,CAMBIAR,WECHSELN,CHANGER
+login.conflict.confirm.title,Confirm Account Switch,Hesap Değişimini Onayla,Confirmar cambio,Kontowechsel bestätigen,Confirmer le changement
+login.conflict.confirm.body,"Switching to this account will make your current device account unreachable. Are you sure?","Bu hesaba geçersen cihazdaki mevcut hesabına artık erişemeyeceksin. Emin misin?","Si cambias a esta cuenta, tu cuenta actual del dispositivo quedará inaccesible. ¿Seguro?","Wenn du wechselst, ist dein aktuelles Gerätekonto nicht mehr erreichbar. Sicher?","En changeant de compte, votre compte actuel sur cet appareil ne sera plus accessible. Continuer ?"
+login.conflict.confirm.btn,CONFIRM SWITCH,GEÇİŞİ ONAYLA,CONFIRMAR,BESTÄTIGEN,CONFIRMER
+login.deletion.title,Account Deletion Pending,Hesap Silme Bekliyor,Eliminación pendiente,Kontolöschung ausstehend,Suppression en attente
+login.deletion.body,"This account is scheduled for deletion. Cancel deletion and continue playing?","Bu hesap silinmek üzere planlanmış. Silme işlemini iptal edip oynamaya devam etmek ister misin?","Esta cuenta está programada para eliminarse. ¿Cancelar y continuar?","Dieses Konto ist zur Löschung vorgemerkt. Löschung abbrechen und weiterspielen?","Ce compte est prévu pour suppression. Annuler et continuer ?"
+login.deletion.continue,KEEP ACCOUNT,HESABI KORU,CONSERVAR,BEHALTEN,GARDER
+login.ok,OK,TAMAM,OK,OK,OK
+lobby.tables,TABLES,MASALAR,MESAS,TISCHE,TABLES
+lobby.play,PLAY NOW,HEMEN OYNA,JUGAR AHORA,JETZT SPIELEN,JOUER
+lobby.shop,SHOP,MAĞAZA,TIENDA,SHOP,BOUTIQUE
+lobby.create_table,CREATE,MASA KUR,CREAR,ERSTELLEN,CRÉER
+lobby.filter,FILTER,FİLTRE,FILTRO,FILTER,FILTRE
+lobby.top25,TOP 25,TOP 25,TOP 25,TOP 25,TOP 25
+lobby.watch_win,WATCH & WIN,İZLE KAZAN,VER Y GANAR,ANSEHEN,REGARDER
+lobby.daily_bonus,CLAIM,AL,COBRAR,ABHOLEN,PRENDRE
+lobby.sit,SIT,OTUR,SENTARSE,SETZEN,ASSEOIR
+lobby.online,ONLINE,ÇEVRİMİÇİ,EN LÍNEA,ONLINE,EN LIGNE
+lobby.get_coins,GET COINS,JETON AL,OBTENER,MÜNZEN,PIÈCES
+lobby.leaderboard,LEADERBOARD,LİDERLİK,CLASIFICACIÓN,RANGLISTE,CLASSEMENT
+lobby.missions,MISSIONS,GÖREVLER,MISIONES,MISSIONEN,MISSIONS
+lobby.classic_game,CLASSIC GAME,KLASİK OYUN,JUEGO CLÁSICO,KLASSIK,CLASSIQUE
+lobby.players,PLAYERS,OYUNCU,JUGADORES,SPIELER,JOUEURS
+lobby.private,Private,Özel Masa,Privada,Privat,Privé
+lobby.join,JOIN,KATIL,UNIRSE,BEITRETEN,REJOINDRE
+lobby.new_table,NEW TABLE,YENİ MASA,NUEVA MESA,NEUER TISCH,NOUVELLE
+lobby.free_coins,FREE COINS,ÜCRETSİZ,GRATIS,GRATIS,GRATUIT
+lobby.invite,INVITE,DAVET ET,INVITAR,EINLADEN,INVITER
+lobby.friends,FRIENDS,ARKADAŞLAR,AMIGOS,FREUNDE,AMIS
+lobby.how_to_play,HOW TO PLAY,NASIL OYNANIR,CÓMO JUGAR,REGELN,RÈGLES
+lobby.inbox,INBOX,MESAJLAR,MENSAJES,POSTFACH,MESSAGES
+lobby.daily,DAILY BONUS,GÜNLÜK BONUS,BONO DIARIO,TAGESBONUS,BONUS JOUR
+lobby.ready,READY,HAZIR,LISTO,BEREIT,PRÊT

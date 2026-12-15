@@ -45,8 +45,10 @@ public sealed class HotReloadHost : IDisposable
         _stage = stage;
         var cfg = ProjectConfig.LoadOrDefault(_projectRoot);
         ProjectName = cfg.Name;
+        AppInfo.Set(cfg.Name, cfg.Version, cfg.BuildNumber, cfg.BundleId, cfg.GameId);
         string srcDir = Path.Combine(_projectRoot, "src");
-        _assets = new AssetDatabase(new LooseFileSource(srcDir));
+        string sharedAssetsDir = BuildPipeline.FindBoardAssetsDir(_projectRoot);
+        _assets = new AssetDatabase(new LooseFileSource(srcDir, sharedAssetsDir));
         AssetCodec.Install(_assets);
     }
 
@@ -136,7 +138,7 @@ public sealed class HotReloadHost : IDisposable
             EntryTypeFullName = entryFullName;
 
             _stage.Goto(null);
-            _stage.DialogLayer.RemoveAllChildren();
+            _stage.Root.RemoveAllChildren();
             var oldAlc = _alc;
             _alc = nextAlc;
             oldAlc?.Unload();
@@ -158,16 +160,35 @@ public sealed class HotReloadHost : IDisposable
         }
     }
 
+    LocalizationTable _sharedLoc;
     LocalizationTable _hostLoc;
 
     void LoadProjectLocales()
     {
         if (_hostLoc != null) { Localize.RemoveScope(_hostLoc); _hostLoc = null; }
+        if (_sharedLoc != null) { Localize.RemoveScope(_sharedLoc); _sharedLoc = null; }
+
+        // 1) Ortak board/assets/locales/common.csv (dusuk oncelik — taban)
+        string sharedDir = BuildPipeline.FindBoardAssetsDir(_projectRoot);
+        if (sharedDir != null)
+        {
+            string commonPath = Path.Combine(sharedDir, "locales", "common.csv");
+            if (File.Exists(commonPath))
+            {
+                _sharedLoc = LocaleCsv.Parse(File.ReadAllText(commonPath));
+                Localize.AddScope(_sharedLoc, highPriority: false);
+            }
+        }
+
+        // 2) Oyunun kendi src/locales/strings.csv (yuksek oncelik — ortak key'leri ezebilir)
         string locPath = Path.Combine(_projectRoot, "src", LocaleCsv.DefaultPath.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(locPath))
         {
             _hostLoc = LocaleCsv.Parse(File.ReadAllText(locPath));
-            Localize.AddScope(_hostLoc);
+            Localize.AddScope(_hostLoc, highPriority: true);
+            // Oyunun kaynak dilini aktif dil yap ki ortak common.csv ile karisik dil cikmasin
+            if (string.IsNullOrEmpty(Localize.Language) && _hostLoc.Languages.Count > 0)
+                Localize.Language = _hostLoc.Languages[0];
         }
     }
 

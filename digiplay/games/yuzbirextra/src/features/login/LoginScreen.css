@@ -1,0 +1,85 @@
+@keyframes logoDrop {
+  0% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes textPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes formIn {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 28px 36px 24px 36px;
+  overflow: hidden;
+}
+
+.logo-stage {
+  position: relative;
+  transform: scale(0.88);
+}
+
+.logo-stage img {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
+.button {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 286px;
+  height: 74px;
+  border-radius: 16px;
+  border: 2px solid transparent;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+  font-family: primary;
+  font-size: 24px;
+  color: #ffffff;
+  transition: all 140ms ease-out;
+}
+
+.button:active {
+  transform: scale(0.96);
+}
+
+.muted-text {
+  font-family: regular;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.92);
+  text-align: center;
+}

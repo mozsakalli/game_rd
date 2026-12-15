@@ -290,8 +290,8 @@ public sealed unsafe class DevRpc : IDisposable
             _shotRt = Texture.CreateRenderTarget(sw, sh, depth: true);
         }
 
-        bool prevOverlay = _stage.OverlayLayer.Visible;
-        if (hideOverlay) _stage.OverlayLayer.Visible = false;
+        bool prevOverlay = _stage.HostOverlay.Visible;
+        if (hideOverlay) _stage.HostOverlay.Visible = false;
         var prevTarget = _stage.Camera.Target;
         _stage.Camera.Target = _shotRt;
         try
@@ -301,7 +301,7 @@ public sealed unsafe class DevRpc : IDisposable
         finally
         {
             _stage.Camera.Target = prevTarget;
-            if (hideOverlay) _stage.OverlayLayer.Visible = prevOverlay;
+            if (hideOverlay) _stage.HostOverlay.Visible = prevOverlay;
         }
 
         float eff = 1f;

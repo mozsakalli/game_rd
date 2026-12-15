@@ -50,6 +50,7 @@ public class ScrollBox : LayoutBox
     {
         _dragging = true;
         _dragMoved = true;
+        e.Use(); // Suruklemeyi scroll devraldi -> icindeki butonlar click iptal eder
     }
 
     public override void OnDrag(PointerEvent e)

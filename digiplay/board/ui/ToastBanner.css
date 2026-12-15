@@ -1,0 +1,36 @@
+@keyframes dpToastSlide {
+  0%   { opacity: 0; transform: translateY(-100%); }
+  7%   { opacity: 1; transform: translateY(0px); }
+  93%  { opacity: 1; transform: translateY(0px); }
+  100% { opacity: 0; transform: translateY(-100%); }
+}
+
+.dp-toast-host {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 300;
+}
+
+.dp-toast {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, 0);
+  padding: 16px 36px;
+  background: linear-gradient(#b82040, #7a1029);
+  border: 2px solid #ff7a96;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  animation: dpToastSlide 4560ms ease-out;
+}
+
+.dp-toast-text {
+  font-family: bold;
+  font-size: 28px;
+  color: #ffffff;
+  text-align: center;
+}

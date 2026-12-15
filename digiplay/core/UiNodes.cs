@@ -42,12 +42,31 @@ public class Box : LayoutBox
         PointerDown?.Invoke(e);
     }
 
-    public override void OnDragStart(PointerEvent e)
+    public override void OnDrag(PointerEvent e)
     {
-        if (!_pressed)
+        if (_disabled)
             return;
-        _pressed = false;
-        RemoveState(BoxStyle.Pressed);
+        if (e.dragConsumed)
+        {
+            if (_pressed)
+            {
+                _pressed = false;
+                RemoveState(BoxStyle.Pressed);
+            }
+            return;
+        }
+        // Standart iOS/Android/HTML buton hissi: parmak butonun disina cikinca pressed kalkar, geri girince doner.
+        bool inside = Stage != null && Stage.Pointer.IsOver(this, e.screenPos.x, e.screenPos.y);
+        if (inside && !_pressed)
+        {
+            _pressed = true;
+            AddState(BoxStyle.Pressed);
+        }
+        else if (!inside && _pressed)
+        {
+            _pressed = false;
+            RemoveState(BoxStyle.Pressed);
+        }
     }
 
     public override void OnPointerUp(PointerEvent e)

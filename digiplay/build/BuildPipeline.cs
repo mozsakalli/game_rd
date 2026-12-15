@@ -42,7 +42,8 @@ public static class BuildPipeline
             ? Path.Combine(srcDir, "themes", themeName)
             : null;
 
-        var assets = DependencyGraph.ScanAssets(srcDir, themeDir);
+        string boardAssetsDir = FindBoardAssetsDir(projectRoot);
+        var assets = DependencyGraph.ScanAssets(srcDir, themeDir, boardAssetsDir);
         DependencyGraph.AnalyzeUsage(projectRoot, cfg, assets);
         var atlasPlan = DependencyGraph.BuildSmartAtlasPlan(cfg, assets);
 
@@ -53,6 +54,9 @@ public static class BuildPipeline
             UsedAssets = assets.Count - atlasPlan.ExcludedUnused.Count,
             AtlasPlan = atlasPlan
         };
+
+        // Locale CSV dosyalarindaki tum benzersiz UTF-8 karakterleri topla -> font bake'e dahil et
+        var localeCodepoints = CollectLocaleCodepoints(projectRoot, out string localeStamp);
 
         // 1) Fontlar (MTSDF) + SVG'ler (DVEC) — incremental stamp kontrolu
         foreach (var kv in assets)
@@ -69,7 +73,7 @@ public static class BuildPipeline
                 string tablePath = outBase + ".sprites";
                 string sheetPath = outBase + ".sheet.png";
                 string stampPath = outBase + ".stamp";
-                string curStamp = MakeStamp(a.FullPath);
+                string curStamp = MakeStamp(a.FullPath) + "|loc=" + localeStamp;
 
                 if (File.Exists(fontPath) && File.Exists(tablePath) && File.Exists(sheetPath)
                     && File.Exists(stampPath) && File.ReadAllText(stampPath) == curStamp)
@@ -78,7 +82,7 @@ public static class BuildPipeline
                     continue;
                 }
 
-                var baked = FontBaker.Bake(a.FullPath, a.Key);
+                var baked = FontBaker.Bake(a.FullPath, a.Key, extraCodepoints: localeCodepoints);
                 File.WriteAllBytes(fontPath, baked.FontBytes);
                 File.WriteAllBytes(tablePath, baked.TableBytes);
                 File.WriteAllBytes(sheetPath, baked.SheetPng);
@@ -118,14 +122,17 @@ public static class BuildPipeline
 
         // 3) UI Compiler: src/**/*.html (themes/ ve modules/ haric) + src/shared/tokens.css -> library/generated/*.ui.g.cs
         HashSet<string> knownLocKeys = null;
-        string locCsvPath = Path.Combine(srcDir, LocaleCsv.DefaultPath.Replace('/', Path.DirectorySeparatorChar));
-        if (File.Exists(locCsvPath))
+        void AddLocKeys(string csvPath)
         {
-            var locTab = LocaleCsv.Parse(File.ReadAllText(locCsvPath));
-            knownLocKeys = new HashSet<string>(StringComparer.Ordinal);
+            if (string.IsNullOrEmpty(csvPath) || !File.Exists(csvPath)) return;
+            var locTab = LocaleCsv.Parse(File.ReadAllText(csvPath));
+            knownLocKeys ??= new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < locTab.Entries.Count; i++)
                 knownLocKeys.Add(locTab.Entries[i].Key);
         }
+        if (boardAssetsDir != null)
+            AddLocKeys(Path.Combine(boardAssetsDir, "locales", "common.csv"));
+        AddLocKeys(Path.Combine(srcDir, LocaleCsv.DefaultPath.Replace('/', Path.DirectorySeparatorChar)));
 
         if (Directory.Exists(srcDir))
         {
@@ -146,13 +153,16 @@ public static class BuildPipeline
                     continue;
                 string className = Path.GetFileNameWithoutExtension(htmlFile);
                 string cssFile = Path.ChangeExtension(htmlFile, ".css");
+                string csFile = Path.ChangeExtension(htmlFile, ".cs");
                 string css = File.Exists(cssFile) ? File.ReadAllText(cssFile) : "";
                 string html = File.ReadAllText(htmlFile);
                 string sourceDirRel = Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? "";
+                bool hasCustomBase = File.Exists(csFile) && HasCustomPartialBase(File.ReadAllText(csFile), className);
 
                 var uiRes = UiCompiler.Compile(className, ns, html, css, tokensCss, cfg, assets, knownLocKeys, sourceDirRel,
                     htmlSourcePath: releaseMode ? null : htmlFile,
-                    cssSourcePath: (!releaseMode && File.Exists(cssFile)) ? cssFile : null);
+                    cssSourcePath: (!releaseMode && File.Exists(cssFile)) ? cssFile : null,
+                    hasCustomBase: hasCustomBase);
                 string outFile = Path.Combine(genDir, className + ".ui.g.cs");
                 File.WriteAllText(outFile, uiRes.GeneratedCode, new UTF8Encoding(false));
                 report.CompiledUiViews++;
@@ -162,6 +172,9 @@ public static class BuildPipeline
                     Log.Warn("uigen", uiRes.Warnings[w]);
                 }
             }
+
+            // 4b) Ortak Digiplay.Board diyaloglari (digiplay/board/ui/*.html + oyunun src/shared/dialogs.css tema ezmesi)
+            CompileBoardDialogs(projectRoot, genDir, tokensCss, cfg, assets, knownLocKeys, releaseMode, report);
         }
 
         return report;
@@ -253,6 +266,130 @@ public static class BuildPipeline
     {
         var fi = new FileInfo(filePath);
         return $"v2:{fi.Length}:{fi.LastWriteTimeUtc.Ticks}";
+    }
+
+    static void CompileBoardDialogs(
+        string projectRoot,
+        string genDir,
+        string tokensCss,
+        ProjectConfig cfg,
+        Dictionary<string, AssetInfo> assets,
+        HashSet<string> knownLocKeys,
+        bool releaseMode,
+        BuildReport report)
+    {
+        string boardUiDir = FindBoardUiDir(projectRoot);
+        if (boardUiDir == null) return;
+
+        string gameThemePath = Path.Combine(projectRoot, "src", "shared", "dialogs.css");
+        string gameThemeCss = File.Exists(gameThemePath) ? File.ReadAllText(gameThemePath) : "";
+
+        var specs = new (string Name, string BaseType, string RegMethod)[]
+        {
+            ("PromptDialog", "Digiplay.Board.PromptDialogBase", "RegisterPrompt"),
+            ("AccountConflictDialog", "Digiplay.Board.AccountConflictDialogBase", "RegisterConflict"),
+            ("ToastBanner", "Digiplay.Board.ToastBannerBase", "RegisterToast")
+        };
+
+        var regLines = new StringBuilder();
+        for (int i = 0; i < specs.Length; i++)
+        {
+            var (name, baseType, regMethod) = specs[i];
+            string htmlFile = Path.Combine(boardUiDir, name + ".html");
+            if (!File.Exists(htmlFile)) continue;
+            string cssFile = Path.Combine(boardUiDir, name + ".css");
+            string css = (File.Exists(cssFile) ? File.ReadAllText(cssFile) : "")
+                + (string.IsNullOrEmpty(gameThemeCss) ? "" : "\n" + gameThemeCss);
+            string html = File.ReadAllText(htmlFile);
+
+            var uiRes = UiCompiler.Compile(name, "Digiplay.Board.UI", html, css, tokensCss, cfg, assets, knownLocKeys, "shared",
+                htmlSourcePath: releaseMode ? null : htmlFile,
+                cssSourcePath: (!releaseMode && File.Exists(gameThemePath)) ? gameThemePath : (File.Exists(cssFile) ? cssFile : null),
+                hasCustomBase: false,
+                baseClass: baseType);
+            File.WriteAllText(Path.Combine(genDir, name + ".ui.g.cs"), uiRes.GeneratedCode, new UTF8Encoding(false));
+            report.CompiledUiViews++;
+            regLines.AppendLine($"        Dialogs.{regMethod}(() => new global::Digiplay.Board.UI.{name}());");
+        }
+
+        if (regLines.Length > 0)
+        {
+            string boot = "// <auto-generated by Digiplay.Build.BuildPipeline>\nnamespace Digiplay.Board;\n\npublic static class BoardDialogs\n{\n    public static void Register()\n    {\n"
+                + regLines.ToString()
+                + "    }\n}\n";
+            File.WriteAllText(Path.Combine(genDir, "BoardDialogs.g.cs"), boot, new UTF8Encoding(false));
+        }
+    }
+
+    static string FindBoardUiDir(string projectRoot)
+    {
+        var dir = new DirectoryInfo(projectRoot);
+        for (int i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
+        {
+            string cand = Path.Combine(dir.FullName, "board", "ui");
+            if (Directory.Exists(cand)) return cand;
+            cand = Path.Combine(dir.FullName, "digiplay", "board", "ui");
+            if (Directory.Exists(cand)) return cand;
+        }
+        return null;
+    }
+
+    static bool HasCustomPartialBase(string csText, string className)
+    {
+        if (string.IsNullOrEmpty(csText)) return false;
+        string needle = "partial class " + className;
+        int idx = csText.IndexOf(needle, StringComparison.Ordinal);
+        if (idx < 0) return false;
+        int i = idx + needle.Length;
+        while (i < csText.Length && char.IsWhiteSpace(csText[i])) i++;
+        return i < csText.Length && csText[i] == ':';
+    }
+
+    // src/locales/*.csv (UTF-8) icindeki tum benzersiz Unicode codepoint'leri toplar ve deterministik hash uretir.
+    public static List<int> CollectLocaleCodepoints(string projectRoot, out string hashHex)
+    {
+        var set = new SortedSet<int>();
+        void ScanDir(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            var files = Directory.GetFiles(dir, "*.csv", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            for (int f = 0; f < files.Length; f++)
+            {
+                string text = File.ReadAllText(files[f], System.Text.Encoding.UTF8);
+                for (int i = 0; i < text.Length; i++)
+                {
+                    int cp = char.ConvertToUtf32(text, i);
+                    if (char.IsHighSurrogate(text[i])) i++;
+                    if (cp >= 32 && cp != '\uFEFF') set.Add(cp);
+                }
+            }
+        }
+        string sharedDir = FindBoardAssetsDir(projectRoot);
+        if (sharedDir != null) ScanDir(Path.Combine(sharedDir, "locales"));
+        ScanDir(Path.Combine(projectRoot, "src", "locales"));
+        ulong h = 14695981039346656037UL;
+        var list = new List<int>(set.Count);
+        foreach (int cp in set)
+        {
+            list.Add(cp);
+            h = (h ^ (ulong)cp) * 1099511628211UL;
+        }
+        hashHex = h.ToString("x16");
+        return list;
+    }
+
+    public static string FindBoardAssetsDir(string projectRoot)
+    {
+        var dir = new DirectoryInfo(projectRoot);
+        for (int i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
+        {
+            string cand = Path.Combine(dir.FullName, "board", "assets");
+            if (Directory.Exists(cand)) return cand;
+            cand = Path.Combine(dir.FullName, "digiplay", "board", "assets");
+            if (Directory.Exists(cand)) return cand;
+        }
+        return null;
     }
 
     static string EmitAssetsCs(ProjectConfig cfg, Dictionary<string, AssetInfo> assets)
