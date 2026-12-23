@@ -374,21 +374,23 @@ void Renderer::emitRoundedBox(
 
     // digiplay LayoutBox.cs HEdge / VEdge birebir portu: kenar seritleri de Corner SDF kesitinden
     // ayni AaOut + fwidth 1px AA ile cizilir -> 0 kalinlik farki, 0 kose dikisi!
-    auto emitHEdge = [&](float xa, float xb, float ye, bool outUp, float b) {
-        if (xb <= xa || (ring && b <= 0.f)) return;
+    auto emitHEdge = [&](float xa, float xb, float ye, bool outUp, float b, bool fillEdge = false) {
+        if (xb <= xa || b <= 0.f) return;
         float m = AaOut;
-        float inTh = b + m;
-        float qp = (ES * 0.5f) / (m + b);
+        float inTh = fillEdge ? b : (b + m);
+        float qp = fillEdge
+            ? std::min((127.f - ER) / m, (ER - 1.f) / inTh)
+            : (ES * 0.5f) / (m + b);
         float c2 = 0.5f + b * qp / ES;
         float pyOut = std::min(ER + m * qp, 127.f);
-        float pyIn = ER - inTh * qp;
+        float pyIn = std::max(ER - inTh * qp, 1.f);
         float yA = outUp ? (ye - m) : (ye - inTh);
         float yB = outUp ? (ye + inTh) : (ye + m);
         float vOut = EV(pyOut), vIn = EV(pyIn);
         float v0 = outUp ? vOut : vIn;
         float v1 = outUp ? vIn : vOut;
         float ux = isInner ? (c2 - 0.5f) * 0.5f : 0.f;
-        float uz = isInner ? (0.5f + ux) : std::min(c2, 0.98f);
+        float uz = fillEdge ? 0.f : (isInner ? (0.5f + ux) : std::min(c2, 0.98f));
         Color qc0 = base0, qc1 = base0;
         if (isV) { qc0 = colorAt(yA / h); qc1 = colorAt(yB / h); }
         else if (isH) { qc0 = colorAt(xa / w); qc1 = colorAt(xb / w); }
@@ -396,21 +398,23 @@ void Renderer::emitRoundedBox(
                      EU(0.35f), v0, EU(1.0f), v1, qc0, qc1, ux, 0.5f, uz, gradUw, fxp,
                      xa / w, yA / h, xb / w, yB / h);
     };
-    auto emitVEdge = [&](float ya, float yb, float xe, bool outLeft, float b) {
-        if (yb <= ya || (ring && b <= 0.f)) return;
+    auto emitVEdge = [&](float ya, float yb, float xe, bool outLeft, float b, bool fillEdge = false) {
+        if (yb <= ya || b <= 0.f) return;
         float m = AaOut;
-        float inTh = b + m;
-        float qp = (ES * 0.5f) / (m + b);
+        float inTh = fillEdge ? b : (b + m);
+        float qp = fillEdge
+            ? std::min((127.f - ER) / m, (ER - 1.f) / inTh)
+            : (ES * 0.5f) / (m + b);
         float c2 = 0.5f + b * qp / ES;
         float pxOut = std::min(ER + m * qp, 127.f);
-        float pxIn = ER - inTh * qp;
+        float pxIn = std::max(ER - inTh * qp, 1.f);
         float xA = outLeft ? (xe - m) : (xe - inTh);
         float xB = outLeft ? (xe + inTh) : (xe + m);
         float uOut = EU(pxOut), uIn = EU(pxIn);
         float u0 = outLeft ? uOut : uIn;
         float u1 = outLeft ? uIn : uOut;
         float ux = isInner ? (c2 - 0.5f) * 0.5f : 0.f;
-        float uz = isInner ? (0.5f + ux) : std::min(c2, 0.98f);
+        float uz = fillEdge ? 0.f : (isInner ? (0.5f + ux) : std::min(c2, 0.98f));
         Color qc0 = base0, qc1 = base0;
         if (isV) { qc0 = colorAt(ya / h); qc1 = colorAt(yb / h); }
         else if (isH) { qc0 = colorAt(xA / w); qc1 = colorAt(xB / w); }
@@ -524,21 +528,32 @@ void Renderer::emitRoundedBox(
         emitVEdge(rtl, h - rbl, 0.f, true,  ringL);
         emitVEdge(rtr, h - rbr, w,   false, ringR);
     } else {
-        // Disjoint ic dolgu: ust serit, alt serit, orta tam genislik govde
-        float topH = std::max(rtl, rtr);
-        float botH = std::max(rbl, rbr);
-        if (topH > 0.f) {
-            emitSolidQuad(rtl, 0.f, w - rtl - rtr, topH);
-            if (rtl < topH) emitSolidQuad(0.f, rtl, rtl, topH - rtl);
-            if (rtr < topH) emitSolidQuad(w - rtr, rtr, rtr, topH - rtr);
+        // 4 dis duz kenar da koselerle ayni AaOut + fwidth AA ile cizilir (0 kose basamagi, 0 ic overdraw)
+        float edgeT = std::min(AaOut, h * 0.5f);
+        float edgeB = std::min(AaOut, h * 0.5f);
+        float edgeL = std::min(AaOut, w * 0.5f);
+        float edgeR = std::min(AaOut, w * 0.5f);
+
+        emitHEdge(rtl, w - rtr, 0.f, true,  edgeT, true);
+        emitHEdge(rbl, w - rbr, h,   false, edgeB, true);
+        emitVEdge(std::max(rtl, edgeT), h - std::max(rbl, edgeB), 0.f, true,  edgeL, true);
+        emitVEdge(std::max(rtr, edgeT), h - std::max(rbr, edgeB), w,   false, edgeR, true);
+
+        // Disjoint ic dolgu (texture sample yok): ust serit, orta govde, alt serit
+        float topH = std::max(std::max(rtl, rtr), edgeT);
+        float botH = std::max(std::max(rbl, rbr), edgeB);
+        if (topH > edgeT) {
+            emitSolidQuad(rtl, edgeT, w - rtl - rtr, topH - edgeT);
+            if (rtl < topH && rtl > edgeL) emitSolidQuad(edgeL, std::max(rtl, edgeT), rtl - edgeL, topH - std::max(rtl, edgeT));
+            if (rtr < topH && rtr > edgeR) emitSolidQuad(w - rtr, std::max(rtr, edgeT), rtr - edgeR, topH - std::max(rtr, edgeT));
         }
-        if (h - topH - botH > 0.f) {
-            emitSolidQuad(0.f, topH, w, h - topH - botH);
+        if (h - topH - botH > 0.f && w > edgeL + edgeR) {
+            emitSolidQuad(edgeL, topH, w - edgeL - edgeR, h - topH - botH);
         }
-        if (botH > 0.f) {
-            emitSolidQuad(rbl, h - botH, w - rbl - rbr, botH);
-            if (rbl < botH) emitSolidQuad(0.f, h - botH, rbl, botH - rbl);
-            if (rbr < botH) emitSolidQuad(w - rbr, h - botH, rbr, botH - rbr);
+        if (botH > edgeB) {
+            emitSolidQuad(rbl, h - botH, w - rbl - rbr, botH - edgeB);
+            if (rbl < botH && rbl > edgeL) emitSolidQuad(edgeL, h - botH, rbl - edgeL, botH - std::max(rbl, edgeB));
+            if (rbr < botH && rbr > edgeR) emitSolidQuad(w - rbr, h - botH, rbr - edgeR, botH - std::max(rbr, edgeB));
         }
     }
 }

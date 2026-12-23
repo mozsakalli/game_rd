@@ -7,7 +7,6 @@
     "./protocol": "./protocol/index.ts",
     "./core": "./core/index.ts",
     "./services": "./services/index.ts",
-    "./ui": "./ui/index.ts",
     "./filters/*": "./filters/*"
   },
   "scripts": {

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { DigitoyClient } from "../dist/core/DigitoyClient.js";
-import { AppModel, computeEffectiveAmount } from "../dist/core/model.js";
+import { DigitoyController } from "../dist/core/controller.js";
+import { LoginFlow } from "../dist/core/loginFlow.js";
+import { computeEffectiveAmount } from "../dist/core/model.js";
 import { createMemoryStorage } from "../dist/core/bootstrap.js";
 import { I18n, LANGUAGE_STORAGE_KEY, detectDeviceLocale, formatCompact, formatDuration } from "../dist/core/i18n.js";
 import { PrefsStore, PREF_KEYS } from "../dist/core/prefs.js";
-import { getLobbyRooms, getLeaderboards, fetchLeaderboard } from "../dist/core/lobby.js";
-import { DisplayHoldManager } from "../dist/ui/displayHold.js";
-import { DialogManager } from "../dist/ui/DialogStack.js";
 import { WsClient } from "../dist/protocol/ws_client.js";
 import { BinaryCodec } from "../dist/protocol/codec_core.js";
 import { defaultRegistry } from "../dist/protocol/codec.g.js";
@@ -104,19 +103,20 @@ const baseCfg = {
     };
   };
 
-  const client = new DigitoyClient({ config: baseCfg, transport: tr, storage, fetchFn, settingsRetryDelayMs: 5 });
+  const client = DigitoyClient.setup({ config: baseCfg, transport: tr, storage, fetchFn, settingsRetryDelayMs: 5 });
+  assert.strictEqual(DigitoyClient.instance, client);
   const r1 = await client.bootstrap();
   assert.equal(r1.ok, true);
   assert.equal(r1.fromCache, false);
   assert.equal(client.checkUpdate(), "force");
   assert.deepEqual([...client.ring.gateways], ["gw1.digitoy.co", "gw2.digitoy.co"]);
-  assert.ok(client.model.serverTimeOffsetMs > 4000);
+  assert.ok(client.serverTimeOffsetMs > 4000);
 
   const r2 = await client.bootstrap();
   assert.equal(r2.ok, true);
   assert.equal(r2.fromCache, true);
   assert.ok(fetched[1].startsWith("https://seed1.digitoy.co/api/config/7/settings"));
-  assert.equal(client.model.settings.value?.android_force_version, "1.5.0");
+  assert.equal(client.settings?.android_force_version, "1.5.0");
 
   // setServer -> eski seed/gateway/cache temizlenir, yeni URL'den version=0 ile ceker
   client.setServer("https://test-node.digitoy.co");
@@ -124,17 +124,28 @@ const baseCfg = {
   const r3 = await client.bootstrap();
   assert.equal(r3.ok, true);
   assert.ok(fetched[2].startsWith("https://test-node.digitoy.co/api/config/7/settings?version=0"));
-  client.dispose();
+  DigitoyClient.reset();
 }
 
-// 2) Gateway hop + AccountConflict -> resolveConflict(keepPlayerId) -> LoadSession + TableState gate
+// 2) Gateway hop + AccountConflict -> resolveConflict(keepPlayerId) -> LoadSession + Controller + TableState gate
 {
   const storage = createMemoryStorage();
   const tr = new MockTransport();
   tr.failUrls.add("ws://gw1.digitoy.co/api/websocket/connect");
 
-  const client = new DigitoyClient({
+  const pushes = [];
+  const tableUpdates = [];
+  let sessionReadyCount = 0;
+
+  class TestController extends DigitoyController {
+    onSessionReady() { sessionReadyCount++; }
+    onTableChanged(table) { tableUpdates.push(table); }
+    onPush(payload) { pushes.push(payload); }
+  }
+
+  const client = DigitoyClient.setup({
     config: baseCfg,
+    controller: new TestController(),
     transport: tr,
     storage,
     backoffMs: [10, 10, 10],
@@ -180,49 +191,56 @@ const baseCfg = {
     return null;
   });
 
+  const nowSec = BigInt(Math.floor(Date.now() / 1000));
   tr.handlers.set(Endpoint.PlayerGetState, () => ({
     $type: "PlayerState",
     PlayerId: 20n,
     Nick: "Ozgur",
-    Inventory: { gold: { $type: "InventoryItem", Amount: 5000n, EffectiveAmount: 5000n } },
+    Inventory: {
+      gold: { $type: "InventoryItem", Amount: 5000n },
+      energy: { $type: "InventoryItem", Amount: 10n, Rate: 1, Time: nowSec - 5n },
+    },
   }));
-
-  const pushes = [];
-  client.on("push", (p) => pushes.push(p.payload));
 
   const r1 = await client.login("facebook", { fbToken: "fb_tok_1" });
   assert.equal(r1?.Error, ErrorCode.AccountConflict);
   assert.equal(tr.connectUrls[0], "ws://gw1.digitoy.co/api/websocket/connect");
   assert.equal(tr.connectUrls[1], "ws://gw2.digitoy.co/api/websocket/connect");
-  assert.equal(client.model.isSessionReady.value, false);
+  assert.equal(client.isSessionReady, false);
 
   tr.simulatePush({ $type: "TableState", TableId: 99 });
   assert.equal(pushes.length, 0);
+  assert.equal(tableUpdates.length, 0);
 
   const r2 = await client.resolveConflict(20n);
   assert.equal(r2?.Error, null);
   assert.equal(r2?.PlayerId, 20n);
-  assert.equal(client.model.isSessionReady.value, true);
-  assert.equal(client.model.loginStep.value, "ready");
+  assert.equal(client.isSessionReady, true);
+  assert.equal(client.loginStep, "ready");
+  assert.equal(sessionReadyCount, 1);
   assert.equal(client.lastAuthType, "facebook");
   assert.equal(controlReqVer, -1n);
-  assert.equal(client.model.remoteConfig.value, '{"promo":1}');
-  assert.equal(client.model.getItemAmount("gold"), 5000n);
+  assert.equal(client.remoteConfig, '{"promo":1}');
+  // InventoryItem uzerinde gercek EffectiveAmount getter'i calismali
+  assert.equal(client.player?.Inventory?.gold?.EffectiveAmount, 5000n);
+  assert.ok((client.player?.Inventory?.energy?.EffectiveAmount ?? 0n) >= 14n);
 
   tr.simulatePush({ $type: "TableState", TableId: 99 });
   assert.equal(pushes.length, 1);
+  assert.equal(tableUpdates.length, 1);
+  assert.equal(client.table?.TableId, 99);
 
   tr.simulateDrop(CloseReason.ProxyShutdown);
-  assert.equal(client.model.connection.value, "reconnecting");
-  assert.equal(client.model.isSessionReady.value, false);
+  assert.equal(client.connection, "reconnecting");
+  assert.equal(client.isSessionReady, false);
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(client.model.connection.value, "healthy");
-  assert.equal(client.model.isSessionReady.value, true);
+  assert.equal(client.connection, "healthy");
+  assert.equal(client.isSessionReady, true);
   assert.equal(authCalls, 3);
 
   tr.simulateDrop(CloseReason.IdleTimeout);
-  assert.equal(client.model.connection.value, "killed");
-  client.dispose();
+  assert.equal(client.connection, "killed");
+  DigitoyClient.reset();
 }
 
 // 3) WsClient liveness: sabit _pingFrame reuse + pong gelince canli, gelmeyince zombi drop
@@ -294,7 +312,7 @@ const baseCfg = {
   const tr = new MockTransport();
   tr.failUrls.add("ws://gw1.digitoy.co/api/websocket/connect");
 
-  const client = new DigitoyClient({
+  const client = DigitoyClient.setup({
     config: baseCfg,
     transport: tr,
     storage,
@@ -307,8 +325,8 @@ const baseCfg = {
   tr.failAll = true;
   const failRes = await client.login("guest");
   assert.equal(failRes, null);
-  assert.equal(client.model.connection.value, "idle");
-  assert.equal(client.model.lastError.value, ErrorCode.NoInternet);
+  assert.equal(client.connection, "idle");
+  assert.equal(client.lastError, ErrorCode.NoInternet);
 
   // Ag duzeldi -> basarili login
   tr.failAll = false;
@@ -321,23 +339,23 @@ const baseCfg = {
 
   const okRes = await client.login("guest");
   assert.equal(okRes?.PlayerId, 1n);
-  assert.equal(client.model.connection.value, "healthy");
+  assert.equal(client.connection, "healthy");
 
   // Oturum acikken koptu ve ag yok -> tum adresler fail -> denemeler biter -> dead
   tr.failAll = true;
   tr.simulateDrop(CloseReason.Aborted);
-  assert.equal(client.model.connection.value, "reconnecting");
+  assert.equal(client.connection, "reconnecting");
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(client.model.connection.value, "dead");
-  assert.equal(client.model.disconnectReason.value, CloseReason.Aborted);
+  assert.equal(client.connection, "dead");
+  assert.equal(client.disconnectReason, CloseReason.Aborted);
 
   // Kullanici "Reconnect" basti (retryReconnect) -> ag duzeldi -> tekrar healthy
   tr.failAll = false;
   client.retryReconnect();
-  assert.equal(client.model.connection.value, "reconnecting");
+  assert.equal(client.connection, "reconnecting");
   await new Promise((r) => setTimeout(r, 80));
-  assert.equal(client.model.connection.value, "healthy");
-  assert.equal(client.model.isSessionReady.value, true);
+  assert.equal(client.connection, "healthy");
+  assert.equal(client.isSessionReady, true);
 
   // Reconnect sirasinda Banned gelirse dongu aninda killed ile durmali
   let banAuthCalls = 0;
@@ -347,11 +365,11 @@ const baseCfg = {
   });
   tr.simulateDrop(CloseReason.Aborted);
   await new Promise((r) => setTimeout(r, 60));
-  assert.equal(client.model.connection.value, "killed");
-  assert.equal(client.model.lastError.value, ErrorCode.Banned);
+  assert.equal(client.connection, "killed");
+  assert.equal(client.lastError, ErrorCode.Banned);
   assert.equal(banAuthCalls, 1);
 
-  client.dispose();
+  DigitoyClient.reset();
 }
 
 // 5) Prod-birebir TelemetryLogger: login oncesi HTTP POST (/api/events/{g}, ayni launchId),
@@ -430,7 +448,7 @@ const baseCfg = {
   client.dispose();
 }
 
-// 6) I18n ("language" storage key + navigator.language) + formatCompact + formatDuration + DisplayHoldManager
+// 6) client.i18n ("language" storage key + navigator.language + onLocaleChanged) + formatCompact + formatDuration + EffectiveAmount + syncServerTime
 {
   const langStorage = createMemoryStorage();
   const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -442,19 +460,37 @@ const baseCfg = {
   try {
     // Ilk acilis: storage bos -> cihaz dilinden ("tr-TR" -> "tr") baslar
     assert.equal(detectDeviceLocale(), "tr");
-    const loc = new I18n(undefined, "en", langStorage);
-    assert.equal(loc.locale.value, "tr");
-    assert.equal(loc.t("net.attempt", [2, 4]), "Deneme 2/4");
-    assert.equal(loc.errorText(ErrorCode.NoInternet), "İnternet bağlantısı yok.");
-    loc.register("tr", { "game.hello": "Merhaba {name}" });
-    assert.equal(loc.t("game.hello", { name: "Ozgur" }), "Merhaba Ozgur");
+    const localeChanges = [];
+    class LocaleController extends DigitoyController {
+      onLocaleChanged(lang) { localeChanges.push(lang); }
+    }
+    const c1 = DigitoyClient.setup({
+      config: baseCfg,
+      controller: new LocaleController(),
+      transport: new MockTransport(),
+      storage: langStorage,
+    });
+    assert.equal(c1.i18n.locale, "tr");
+    // Core bos sozlukle baslar; oyun kendi metinlerini register eder
+    c1.i18n.register("en", { "net.attempt": "Attempt {0}/{1}", "err.no_internet": "No internet." });
+    c1.i18n.register("tr", {
+      "net.attempt": "Deneme {0}/{1}",
+      "err.no_internet": "İnternet yok.",
+      "game.hello": "Merhaba {name}",
+    });
+    assert.equal(c1.i18n.t("net.attempt", [2, 4]), "Deneme 2/4");
+    assert.equal(c1.i18n.errorText(ErrorCode.NoInternet), "İnternet yok.");
+    assert.equal(c1.i18n.t("game.hello", { name: "Ozgur" }), "Merhaba Ozgur");
 
-    // Oyuncu dil degistirdi -> "language" key'ine kaydedilir, sonraki acilista onu okur
-    loc.setLocale("en");
+    // Oyuncu dil degistirdi -> "language" key'ine kaydedilir, controller.onLocaleChanged tetiklenir
+    c1.i18n.setLocale("en");
     assert.equal(langStorage.getItem(LANGUAGE_STORAGE_KEY), "en");
-    assert.equal(loc.t("net.attempt", [2, 4]), "Attempt 2/4");
-    const loc2 = new I18n(undefined, "en", langStorage);
-    assert.equal(loc2.locale.value, "en");
+    assert.deepEqual(localeChanges, ["en"]);
+    assert.equal(c1.i18n.t("net.attempt", [2, 4]), "Attempt 2/4");
+
+    const c2 = DigitoyClient.setup({ config: baseCfg, transport: new MockTransport(), storage: langStorage });
+    assert.equal(c2.i18n.locale, "en");
+    DigitoyClient.reset();
   } finally {
     if (origNavDesc) Object.defineProperty(globalThis, "navigator", origNavDesc);
     else delete globalThis.navigator;
@@ -466,85 +502,91 @@ const baseCfg = {
   assert.equal(formatDuration(135_000), "02:15");
   assert.equal(formatDuration(90_000_000), "1d 1h");
 
-  const hold = new DisplayHoldManager();
-  assert.equal(hold.isHeld("gold"), false);
-  hold.hold("gold");
-  hold.hold("gold");
-  assert.equal(hold.isHeld("gold"), true);
-  hold.release("gold");
-  assert.equal(hold.isHeld("gold"), true);
-  hold.release("gold");
-  assert.equal(hold.isHeld("gold"), false);
-
   // InventoryItem.EffectiveAmount (computed: Rate != 0 && Time != 0)
   assert.equal(computeEffectiveAmount({ Amount: 100n, Rate: 0, Time: 1000n }, 1050), 100n);
   assert.equal(computeEffectiveAmount({ Amount: 100n, Rate: 2, Time: 1000n }, 1050), 200n);
   assert.equal(computeEffectiveAmount({ Amount: 10n, Rate: -1, Time: 1000n }, 1050), 0n);
 
-  // AppModel.syncServerTime: hem Unix saniye (PlayerState.ServerTime) hem milisaniye dogru normalize edilmeli
-  const m = new AppModel();
+  // DigitoyClient.syncServerTime: hem Unix saniye (PlayerState.ServerTime) hem milisaniye dogru normalize edilmeli
+  const c = new DigitoyClient({ config: baseCfg, transport: new MockTransport(), storage: createMemoryStorage() });
   const nowSec = Math.floor(Date.now() / 1000) + 120;
-  m.syncServerTime(BigInt(nowSec));
-  assert.ok(Math.abs(m.serverNow() - nowSec * 1000) < 2000);
+  c.syncServerTime(BigInt(nowSec));
+  assert.ok(Math.abs(c.serverNow() - nowSec * 1000) < 2000);
   const nowMs = Date.now() - 60_000;
-  m.syncServerTime(BigInt(nowMs));
-  assert.ok(Math.abs(m.serverNow() - nowMs) < 2000);
+  c.syncServerTime(BigInt(nowMs));
+  assert.ok(Math.abs(c.serverNow() - nowMs) < 2000);
+  c.dispose();
 }
 
-// 7) PrefsStore + DialogManager + Lobby/Leaderboard helpers
+// 7) client.prefs + Inventory + Event/Leaderboard queries + TableState delta merge
 {
   const ps = createMemoryStorage();
-  const prefs = new PrefsStore(ps);
-  assert.equal(prefs.music.value, true);
-  assert.equal(prefs.toggle("music"), false);
-  assert.equal(ps.getItem(PREF_KEYS.music), "0");
-  const prefs2 = new PrefsStore(ps);
-  assert.equal(prefs2.music.value, false);
-
-  const dm = new DialogManager();
-  dm.open({ id: "settings", render: () => null });
-  dm.open({ id: "lb", render: () => null });
-  assert.equal(dm.stack.value.length, 2);
-  assert.equal(dm.isOpen("lb"), true);
-  dm.close();
-  assert.equal(dm.isOpen("lb"), false);
-  assert.equal(dm.isOpen("settings"), true);
-  dm.closeAll();
-  assert.equal(dm.stack.value.length, 0);
-
-  const defs = {
-    Events: {
-      lobby_2: { Tags: ["lobby"], MetaData: { Title: "PROS", Description: "HIGH STAKES" }, Params: { id: "2", entry: "5000" } },
-      lobby_1: { Tags: ["lobby"], MetaData: { Title: "NEWBIES", Description: "BEST FOR BEGINNERS!" }, Params: { id: "1", entry: "1000" } },
-      daily_bonus: { Cost: [] },
-    },
-    Leaderboards: {
-      weekly: { ScoreKey: "trophy" },
-    },
-  };
-  const rooms = getLobbyRooms(defs);
-  assert.equal(rooms.length, 2);
-  assert.equal(rooms[0].id, "lobby_1");
-  assert.equal(rooms[0].title, "NEWBIES");
-  assert.equal(rooms[0].description, "BEST FOR BEGINNERS!");
-  assert.equal(rooms[0].entryAmount, 1000n);
-  const lbs = getLeaderboards(defs);
-  assert.equal(lbs.length, 1);
-  assert.equal(lbs[0].Id, "weekly");
-
   const tr = new MockTransport();
   tr.isConnected = true;
   tr.handlers.set(Endpoint.LeaderboardGet, (req) => {
     assert.equal(req.Id, "weekly");
     return { $type: "LeaderboardResult", MyRank: 3, TotalPlayers: 100, Players: [] };
   });
-  const c = new DigitoyClient({ config: baseCfg, transport: tr, storage: createMemoryStorage() });
-  const lbRes = await fetchLeaderboard(c, "weekly", 20, 3);
+  const c = DigitoyClient.setup({ config: baseCfg, transport: tr, storage: ps });
+  assert.equal(c.prefs.music, true);
+  assert.equal(c.prefs.toggle("music"), false);
+  assert.equal(ps.getItem(PREF_KEYS.music), "0");
+  const prefs2 = new PrefsStore(ps);
+  assert.equal(prefs2.music, false);
+  const nowSec = BigInt(Math.floor(Date.now() / 1000));
+  c.definitions = {
+    Version: 1n,
+    Items: {
+      chip: { Id: "chip", Tags: ["main", "currency"] },
+      gem: { Id: "gem", Tags: ["currency"] },
+      av_1: { Id: "av_1", Tags: ["avatar"] },
+      av_2: { Id: "av_2", Tags: ["avatar"] },
+      daily_ticket: { Id: "daily_ticket", Tags: ["ticket"] },
+    },
+    Events: {
+      lobby_2: { Tags: ["lobby"], MetaData: { Title: "PROS" }, Params: { id: "2", entry: "5000" } },
+      lobby_1: { Tags: ["lobby"], MetaData: { Title: "NEWBIES" }, Params: { id: "1", entry: "1000" } },
+      daily_bonus: { Tags: ["bonus"], Cost: [] },
+    },
+    Leaderboards: {
+      weekly: { ScoreKey: "trophy" },
+    },
+  };
+  c.player = {
+    $type: "PlayerState",
+    PlayerId: 10n,
+    Inventory: {
+      chip: { $type: "InventoryItem", Amount: 25_000n },
+      gem: { $type: "InventoryItem", Amount: 40n },
+      av_1: { $type: "InventoryItem", Amount: 1n },
+      av_2: { $type: "InventoryItem", Amount: 0n },
+      daily_ticket: { $type: "InventoryItem", Amount: 3n, ResetTime: nowSec - 10n },
+    },
+  };
+
+  // Inventory: mainCurrency dinamik tag ("main"+"currency") -> "chip", balance -> 25000n, ResetTime dolan item -> 0n
+  assert.equal(c.inventory.mainCurrency, "chip");
+  assert.equal(c.inventory.balance, 25_000n);
+  assert.equal(c.inventory.get("gem"), 40n);
+  assert.equal(c.inventory.has("av_1"), true);
+  assert.equal(c.inventory.has("av_2"), false);
+  assert.equal(c.inventory.get("daily_ticket"), 0n);
+  assert.equal(c.inventory.getDefsByTag("currency").length, 2);
+  assert.equal(c.inventory.getOwnedByTag("avatar").length, 1);
+  assert.equal(c.inventory.getOwnedByTag("avatar")[0].id, "av_1");
+
+  // Generic tag bazli event ve leaderboard sorgulari
+  const lobbyEvents = c.getEventsByTag("lobby");
+  assert.equal(lobbyEvents.length, 2);
+  const lbs = c.leaderboards;
+  assert.equal(lbs.length, 1);
+  assert.equal(lbs[0].Id, "weekly");
+
+  const lbRes = await c.getLeaderboard("weekly", 20, 3);
   assert.equal(lbRes?.MyRank, 3);
 
-  // AppModel.applyTableState delta merge + TableId=0 clear
-  const tm = new AppModel();
-  tm.applyTableState({
+  // DigitoyClient.applyTableState delta merge + TableId=0 clear
+  c.applyTableState({
     $type: "TableState",
     TableId: 42,
     Phase: 4,
@@ -555,24 +597,84 @@ const baseCfg = {
       [1, { $type: "SeatPreview", PlayerId: 20n, Nick: "Opp", Position: 1 }],
     ]),
   });
-  assert.equal(tm.table.value?.TableId, 42);
-  assert.equal(tm.table.value?.Players?.get(0)?.Hand?.length, 3);
+  assert.equal(c.table?.TableId, 42);
+  assert.equal(c.table?.Players?.get(0)?.Hand?.length, 3);
   // Delta: yalniz TurnOwner + seat 0 LastMove geldi -> mevcut Hand ve Nick korunmali
-  tm.applyTableState({
+  c.applyTableState({
     $type: "TableState",
     TurnOwner: 1,
     DeckCount: 30,
     Players: new Map([[0, { $type: "SeatPreview", LastMove: 702 }]]),
   });
-  assert.equal(tm.table.value?.TableId, 42);
-  assert.equal(tm.table.value?.TurnOwner, 1);
-  assert.equal(tm.table.value?.Players?.get(0)?.Nick, "Me");
-  assert.equal(tm.table.value?.Players?.get(0)?.Hand?.length, 3);
-  assert.equal(tm.table.value?.Players?.get(0)?.LastMove, 702);
+  assert.equal(c.table?.TableId, 42);
+  assert.equal(c.table?.TurnOwner, 1);
+  assert.equal(c.table?.Players?.get(0)?.Nick, "Me");
+  assert.equal(c.table?.Players?.get(0)?.Hand?.length, 3);
+  assert.equal(c.table?.Players?.get(0)?.LastMove, 702);
   // TableId: 0 -> masadan cikildi
-  tm.applyTableState({ $type: "TableState", TableId: 0 });
-  assert.equal(tm.table.value, null);
-  c.dispose();
+  c.applyTableState({ $type: "TableState", TableId: 0 });
+  assert.equal(c.table, null);
+  DigitoyClient.reset();
 }
 
-console.log("[common/core] PASS (settings, gateway, conflict, loadSession, reconnect, liveness, telemetry, i18n, hold, prefs, dialogs, lobby)");
+// 8) LoginFlow (UI-bagimsiz): maintenance -> soft_update -> skip -> login -> conflict -> resolve -> ready
+{
+  const storage = createMemoryStorage();
+  const tr = new MockTransport();
+  let mode = "maintenance";
+  const fetchFn = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({
+      version: 1,
+      gateways: ["gw1.digitoy.co"],
+      settings: mode === "maintenance"
+        ? { maintenance: true }
+        : { maintenance: false, android_soft_version: "1.3.0" },
+    }),
+  });
+
+  let authStep = 0;
+  tr.handlers.set(Endpoint.AuthLogin, () => {
+    authStep++;
+    if (authStep === 1) {
+      return {
+        $type: "AuthResult",
+        Error: ErrorCode.AccountConflict,
+        Current: { $type: "AccountSummary", PlayerId: 1n, Nick: "A" },
+        Target: { $type: "AccountSummary", PlayerId: 2n, Nick: "B" },
+      };
+    }
+    return { $type: "AuthResult", Error: null, PlayerId: 2n, Token: "tok2" };
+  });
+  tr.handlers.set(Endpoint.ConfigGet, (req) => req.Key === ConfigKey.Definitions
+    ? { $type: "ConfigResult", Version: 1n, Definitions: { $type: "EconomyDefinitions", Items: {} } }
+    : { $type: "ConfigResult", Version: -1n, Json: "{}" });
+  tr.handlers.set(Endpoint.PlayerGetState, () => ({ $type: "PlayerState", PlayerId: 2n, Nick: "B" }));
+
+  DigitoyClient.setup({ config: baseCfg, transport: tr, storage, fetchFn, settingsRetryDelayMs: 5 });
+
+  const steps = [];
+  const flow = new LoginFlow(() => steps.push(flow.step));
+
+  await flow.start();
+  assert.equal(flow.step, "maintenance");
+
+  mode = "soft";
+  await flow.retry();
+  assert.equal(flow.step, "soft_update");
+
+  await flow.skipSoftUpdate();
+  assert.equal(flow.step, "login");
+
+  await flow.loginFacebook("fb1");
+  assert.equal(flow.step, "conflict");
+  assert.equal(flow.conflict?.target?.PlayerId, 2n);
+
+  await flow.resolveConflict(2n);
+  assert.equal(flow.step, "ready");
+  assert.ok(steps.includes("booting") && steps.includes("ready"));
+  DigitoyClient.reset();
+}
+
+console.log("[common/core] PASS (singleton, controller, loginFlow, settings, gateway, conflict, loadSession, reconnect, liveness, telemetry, i18n, prefs, lobby, table)");

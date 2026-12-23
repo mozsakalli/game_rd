@@ -959,7 +959,9 @@ void CssEngine::applyDeclList(Element* el, const std::vector<CssDecl>& decls) co
         } else if (prop == "font-size") {
             float fs = 16.f; if (parsePx(vl, fs)) st.fontSize = fs;
         } else if (prop == "font-family") {
-            st.fontFamily = toLower(stripQuotes(val));
+            size_t comma = val.find(',');
+            std::string first = (comma != std::string::npos) ? val.substr(0, comma) : val;
+            st.fontFamily = toLower(stripQuotes(first));
         } else if (prop == "text-shadow") {
             if (vl == "none") {
                 st.textShadowColor = Color::transparent();

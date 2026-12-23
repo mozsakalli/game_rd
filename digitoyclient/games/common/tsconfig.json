@@ -7,8 +7,6 @@
   "include": [
     "protocol/**/*.ts",
     "core/**/*.ts",
-    "services/**/*.ts",
-    "ui/**/*.ts",
-    "ui/**/*.tsx"
+    "services/**/*.ts"
   ]
 }
