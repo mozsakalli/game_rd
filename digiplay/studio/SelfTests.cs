@@ -36,6 +36,8 @@ static class SelfTests
             TestFaultGuardAndCircuitBreaker();
             TestPointerHitTestDragAndBubble();
             TestLayoutBoxScrollAndButton();
+            TestYogaCssFlexboxSpec();
+            TestBoxRenderFeatures();
             TestCssHtmlComponentAndTransition();
             TestBuildPipelineTreeShakingAtlasAndMsdf();
             TestEndToEndRoslynAndHotReload();
@@ -250,10 +252,11 @@ static class SelfTests
         var row = scene.AddChild(new HBox
         {
             Name = "Row",
+            BoxSizing = FlexBoxSizing.BorderBox,
             Width = 500,
             Height = 100,
             Spacing = 10,
-            Padding = new Vec4(20, 10, 20, 10) // L,T,R,B -> ic genislik = 460
+            Padding = new Vec4(20, 10, 20, 10) // L,T,R,B -> border-box ic genislik = 460
         });
         var fixedChild = row.AddChild(new Box { Name = "Fixed", Width = 100, Height = 80 });
         var grow1 = row.AddChild(new Box { Name = "G1", Grow = 1, Height = 80 });
@@ -285,8 +288,8 @@ static class SelfTests
             Y = 50
         });
         int btn2Clicks = 0;
-        var b1 = scroll.AddChild(new Box { Name = "Item1", Width = 200, Height = 100, Interactive = true });
-        var b2 = scroll.AddChild(new Box { Name = "Item2", Width = 200, Height = 100, Interactive = true });
+        var b1 = scroll.AddChild(new Box { Name = "Item1", Width = 200, Height = 100, Shrink = 0, Interactive = true });
+        var b2 = scroll.AddChild(new Box { Name = "Item2", Width = 200, Height = 100, Shrink = 0, Interactive = true });
         b2.Clicked += _ => btn2Clicks++;
         stage.Tick(1f / 60f);
 
@@ -306,6 +309,290 @@ static class SelfTests
         stage.Pointer.Down(150, 100);
         stage.Pointer.Up(150, 100);
         Check("Layout.ButtonDisabledIgnoresClick", btn2Clicks == 1);
+    }
+
+    // 4b) Dogrudan LayoutBox uzerinde kosan Yoga CSS Flexbox spec testleri
+    static void TestYogaCssFlexboxSpec()
+    {
+        // A) % boyutlar + flex-basis + grow + max-width freeze/redistribution
+        var row = new Box { Width = 400, Height = 100, FlexDir = FlexDirection.Row };
+        var a = row.AddChild(new Box { Grow = 1f, BasisVal = FlexValue.Zero, MaxWidthVal = FlexValue.Px(100) });
+        var b = row.AddChild(new Box { Grow = 1f, BasisVal = FlexValue.Zero });
+        row.ResolveIfDirty();
+        Check("Yoga.GrowMaxWidthRedistributes",
+            MathF.Abs(a.RectWidth - 100f) < 0.1f && MathF.Abs(b.RectWidth - 300f) < 0.1f,
+            $"a={a.RectWidth} b={b.RectWidth}");
+
+        // B) % boyutlar + margin: auto (saga yaslama ve ortalama)
+        var pctRow = new Box { Width = 400, Height = 200, FlexDir = FlexDirection.Row, AlignItems = FlexAlign.FlexStart };
+        var p1 = pctRow.AddChild(new Box { WidthVal = FlexValue.Percent(25), HeightVal = FlexValue.Percent(50) });
+        var p2 = pctRow.AddChild(new Box { Width = 80, Height = 40, MarginLeftVal = FlexValue.Auto });
+        pctRow.ResolveIfDirty();
+        float p1Left = p1.X - p1.Pivot.x * p1.RectWidth + pctRow.Pivot.x * pctRow.RectWidth;
+        float p2Left = p2.X - p2.Pivot.x * p2.RectWidth + pctRow.Pivot.x * pctRow.RectWidth;
+        Check("Yoga.PercentAndMarginAuto",
+            MathF.Abs(p1.RectWidth - 100f) < 0.1f && MathF.Abs(p1.RectHeight - 100f) < 0.1f
+            && MathF.Abs(p1Left) < 0.1f && MathF.Abs(p2Left - 320f) < 0.1f,
+            $"p1=({p1.RectWidth}x{p1.RectHeight}@{p1Left}) p2Left={p2Left}");
+
+        // C) Native row-gap / column-gap + flex-wrap + align-content + negatif margin
+        var wrap = new Box
+        {
+            Width = 220, Height = 150,
+            FlexDir = FlexDirection.Row, FlexWrap = FlexWrap.Wrap,
+            ColumnGap = 20, RowGap = 10,
+            AlignItems = FlexAlign.FlexStart, AlignContent = FlexAlign.FlexStart,
+        };
+        var w1 = wrap.AddChild(new Box { Width = 100, Height = 30 });
+        var w2 = wrap.AddChild(new Box { Width = 100, Height = 30 });
+        var w3 = wrap.AddChild(new Box { Width = 100, Height = 30 });
+        wrap.ResolveIfDirty();
+        float w1L = w1.X - w1.Pivot.x * w1.RectWidth + wrap.Pivot.x * wrap.RectWidth;
+        float w2L = w2.X - w2.Pivot.x * w2.RectWidth + wrap.Pivot.x * wrap.RectWidth;
+        float w3L = w3.X - w3.Pivot.x * w3.RectWidth + wrap.Pivot.x * wrap.RectWidth;
+        float w3T = w3.Y - w3.Pivot.y * w3.RectHeight + wrap.Pivot.y * wrap.RectHeight;
+        Check("Yoga.NativeGapAndWrap",
+            MathF.Abs(w1L) < 0.1f && MathF.Abs(w2L - 120f) < 0.1f
+            && MathF.Abs(w3L) < 0.1f && MathF.Abs(w3T - 40f) < 0.1f,
+            $"w1L={w1L} w2L={w2L} w3=({w3L},{w3T})");
+
+        // D) justify-content: space-evenly
+        var evRow = new Box { Width = 300, Height = 50, FlexDir = FlexDirection.Row, JustifyContent = FlexJustify.SpaceEvenly };
+        var e1 = evRow.AddChild(new Box { Width = 60, Height = 20 });
+        var e2 = evRow.AddChild(new Box { Width = 60, Height = 20 });
+        evRow.ResolveIfDirty();
+        float e1L = e1.X - e1.Pivot.x * e1.RectWidth + evRow.Pivot.x * evRow.RectWidth;
+        float e2L = e2.X - e2.Pivot.x * e2.RectWidth + evRow.Pivot.x * evRow.RectWidth;
+        Check("Yoga.JustifySpaceEvenly",
+            MathF.Abs(e1L - 60f) < 0.1f && MathF.Abs(e2L - 180f) < 0.1f,
+            $"e1L={e1L} e2L={e2L}");
+
+        // E) position: absolute (left/right stretch + bottom-right)
+        var absParent = new Box { Width = 300, Height = 200, FlexDir = FlexDirection.Row };
+        var absStretch = absParent.AddChild(new Box
+        {
+            PositionType = FlexPosition.Absolute,
+            InsetLeft = FlexValue.Px(10), InsetRight = FlexValue.Px(20),
+            InsetTop = FlexValue.Px(15), Height = 40,
+        });
+        var absBR = absParent.AddChild(new Box
+        {
+            PositionType = FlexPosition.Absolute,
+            InsetRight = FlexValue.Px(12), InsetBottom = FlexValue.Px(8),
+            Width = 50, Height = 30,
+        });
+        absParent.ResolveIfDirty();
+        float brL = absBR.X - absBR.Pivot.x * absBR.RectWidth + absParent.Pivot.x * absParent.RectWidth;
+        float brT = absBR.Y - absBR.Pivot.y * absBR.RectHeight + absParent.Pivot.y * absParent.RectHeight;
+        Check("Yoga.PositionAbsoluteInsets",
+            MathF.Abs(absStretch.RectWidth - 270f) < 0.1f
+            && MathF.Abs(brL - 238f) < 0.1f && MathF.Abs(brT - 162f) < 0.1f,
+            $"stretchW={absStretch.RectWidth} br=({brL},{brT})");
+
+        // F) CSS order + aspect-ratio
+        var ordRow = new Box { Width = 300, Height = 100, FlexDir = FlexDirection.Row, AlignItems = FlexAlign.FlexStart };
+        var o1 = ordRow.AddChild(new Box { Width = 80, AspectRatio = 2f, Order = 2 });
+        var o2 = ordRow.AddChild(new Box { Width = 50, Height = 30, Order = 1 });
+        ordRow.ResolveIfDirty();
+        float o1L = o1.X - o1.Pivot.x * o1.RectWidth + ordRow.Pivot.x * ordRow.RectWidth;
+        float o2L = o2.X - o2.Pivot.x * o2.RectWidth + ordRow.Pivot.x * ordRow.RectWidth;
+        Check("Yoga.OrderAndAspectRatio",
+            MathF.Abs(o2L) < 0.1f && MathF.Abs(o1L - 50f) < 0.1f && MathF.Abs(o1.RectHeight - 40f) < 0.1f,
+            $"o2L={o2L} o1L={o1L} o1H={o1.RectHeight}");
+
+        // G) CSS transform: translate(-50%, -50%) + position:absolute padding-box (padding'li parent)
+        var padParent = new Box { BoxSizing = FlexBoxSizing.BorderBox, Width = 400, Height = 300, Padding = new Vec4(36, 32, 36, 30) };
+        var fullBg = padParent.AddChild(new Box
+        {
+            PositionType = FlexPosition.Absolute,
+            InsetLeft = FlexValue.Px(0), InsetTop = FlexValue.Px(0),
+            WidthVal = FlexValue.Percent(100), HeightVal = FlexValue.Percent(100),
+        });
+        var centered = padParent.AddChild(new Box
+        {
+            PositionType = FlexPosition.Absolute,
+            InsetLeft = FlexValue.Percent(50), InsetTop = FlexValue.Percent(50),
+            Width = 100, Height = 60,
+            TranslateX = FlexValue.Percent(-50), TranslateY = FlexValue.Percent(-50),
+        });
+        padParent.ResolveIfDirty();
+        Check("Yoga.AbsolutePaddingBoxAndTranslate",
+            MathF.Abs(fullBg.RectWidth - 400f) < 0.1f && MathF.Abs(fullBg.RectHeight - 300f) < 0.1f
+            && MathF.Abs(centered.X) < 0.1f && MathF.Abs(centered.Y) < 0.1f,
+            $"bg={fullBg.RectWidth}x{fullBg.RectHeight} center=({centered.X},{centered.Y})");
+
+        // H) CSS box-sizing: content-box (varsayilan) vs border-box + * { box-sizing: border-box; }
+        var cbBox = new Box { Width = 100, Height = 22, Padding = new Vec4(4, 4, 4, 4), Border = new Vec4(2, 2, 2, 2) };
+        var bbBox = new Box { BoxSizing = FlexBoxSizing.BorderBox, Width = 100, Height = 22, Padding = new Vec4(4, 4, 4, 4), Border = new Vec4(2, 2, 2, 2) };
+        cbBox.ResolveIfDirty();
+        bbBox.ResolveIfDirty();
+        var starUi = UiCompiler.Compile("StarTest", "Demo.UI", "<div class=\"a\"></div>", "* { box-sizing: border-box; }");
+        Check("Yoga.BoxSizingContentVsBorder",
+            MathF.Abs(cbBox.RectWidth - 112f) < 0.1f && MathF.Abs(cbBox.RectHeight - 34f) < 0.1f
+            && MathF.Abs(bbBox.RectWidth - 100f) < 0.1f && MathF.Abs(bbBox.RectHeight - 22f) < 0.1f
+            && starUi.GeneratedCode.Contains("BoxSizing = FlexBoxSizing.BorderBox;"),
+            $"cb={cbBox.RectWidth}x{cbBox.RectHeight} bb={bbBox.RectWidth}x{bbBox.RectHeight}");
+    }
+
+    static void TestBoxRenderFeatures()
+    {
+        // A) BoxStyle Resolve + BoxLook Lerp (Faz 1-3 alanlari)
+        var style = new BoxStyle
+        {
+            normal = new BoxStyleState
+            {
+                look = new BoxLook
+                {
+                    shadowOuterOnly = false,
+                    innerShadowOffset = new Vec2(0, 2),
+                    lightHeightUnit = LightHeightUnit.Px,
+                    shineColor = new Color(255, 255, 255, 80),
+                    shineEdge = ShineEdge.Top,
+                    shineHeight = 0.5f,
+                    shineEndAlpha = 0f,
+                    shear = 0f,
+                    taper = new Vec2(0f, 0f),
+                    tail = TailCorner.None,
+                    tailSize = 16f,
+                }
+            },
+            variants = new List<BoxStyleState>
+            {
+                new BoxStyleState
+                {
+                    key = BoxStyle.PressedKey,
+                    overrides = BoxLookFields.Shadow | BoxLookFields.InnerShadow | BoxLookFields.Light | BoxLookFields.Shine | BoxLookFields.Shape,
+                    look = new BoxLook
+                    {
+                        shadowOuterOnly = true,
+                        innerShadowOffset = new Vec2(2, 6),
+                        lightHeightUnit = LightHeightUnit.Fraction,
+                        shineColor = new Color(255, 255, 255, 160),
+                        shineEdge = ShineEdge.Bottom,
+                        shineHeight = 0.3f,
+                        shineEndAlpha = 0.2f,
+                        shear = 12f,
+                        taper = new Vec2(0.1f, 0f),
+                        tail = TailCorner.BottomLeft,
+                        tailSize = 24f,
+                    }
+                }
+            }
+        };
+
+        style.Resolve(0, out var normalSt);
+        Check("BoxStyle.DefaultFillImageTintWhite", normalSt.look.fillImageTint.a == 255);
+        style.Resolve(BoxStyle.Pressed, out var pressedSt);
+        Check("BoxStyle.PressedOverrides",
+            pressedSt.look.shadowOuterOnly
+            && pressedSt.look.innerShadowOffset.x == 2f && pressedSt.look.innerShadowOffset.y == 6f
+            && pressedSt.look.lightHeightUnit == LightHeightUnit.Fraction
+            && pressedSt.look.shineEdge == ShineEdge.Bottom
+            && pressedSt.look.shear == 12f
+            && pressedSt.look.tail == TailCorner.BottomLeft);
+
+        var mid = BoxLook.Lerp(in normalSt.look, in pressedSt.look, 0.5f);
+        Check("BoxLook.LerpMid",
+            MathF.Abs(mid.innerShadowOffset.y - 4f) < 0.01f
+            && MathF.Abs(mid.shineHeight - 0.4f) < 0.01f
+            && MathF.Abs(mid.shear - 6f) < 0.01f
+            && MathF.Abs(mid.taper.x - 0.05f) < 0.001f
+            && mid.tail == TailCorner.BottomLeft);
+
+        // B) UiPieces.BakeRegion Tail SDF parcasi (ic > 128, dis < 128)
+        byte[] r8 = new byte[512 * 128];
+        UiPieces.BakeRegion(r8, 512, 0, 0);
+        byte tailIn = r8[(UiPieces.TailY + 80) * 512 + UiPieces.TailX + 80];
+        byte tailOut = r8[(UiPieces.TailY + 8) * 512 + UiPieces.TailX + 8];
+        Check("UiPieces.TailSdfBaked", tailIn > 128 && tailOut < 128, $"in={tailIn} out={tailOut}");
+
+        // C) CSS box-shadow inset offset -> innerShadowOffset
+        var sheet = CssStyleSheet.Parse(".btn { box-shadow: inset 2px 4px 8px rgba(0, 0, 0, 0.5); }");
+        var probe = new Box();
+        sheet.ApplyTo(probe, "btn", null);
+        Check("Css.InsetShadowOffset",
+            MathF.Abs(probe.InnerShadowOffset.x - 2f) < 0.01f
+            && MathF.Abs(probe.InnerShadowOffset.y - 4f) < 0.01f
+            && MathF.Abs(probe.InnerShadowBlur - 8f) < 0.01f);
+
+        // D) Yeni BorderEffects bagimsiz liste + default geriye uyumluluk
+        var box = new Box();
+        Check("Box.DefaultsBackCompat",
+            box.SpriteFillCenter
+            && box.SpriteFillMethod == SpriteFillMethod.None
+            && box.SpriteFillAmount == 1f
+            && box.LightHeightUnit == LightHeightUnit.Px
+            && !box.ShadowOuterOnly
+            && box.FillImage == null
+            && box.FillImageTint.a == 255);
+        box.BorderEffects.Add(new PixelEffect { Body = "VEC4 fx(VEC4 c, VEC2 uv) { return c; }" });
+        Check("Box.BorderEffectsIndependent", box.BorderEffects.Count == 1 && (box.Effects == null || box.Effects.Count == 0));
+
+        // E) CSS/HTML baglama: box-shine, box-light, box-shadow outer, box-taper, box-tail, skewX, sprite-fill, pulse/stripe, border-filter, FillImage
+        var cssRich = CssStyleSheet.Parse(@"
+            .card {
+                border-radius: 16px;
+                background-image: url('./bg.png');
+                background-size: contain;
+                background-position: right top;
+                box-shadow: outer 0px 8px 16px rgba(0, 0, 0, 0.5);
+                box-shine: rgba(255, 255, 255, 0.3) 45% bottom 0.1;
+                box-light: rgba(255, 255, 255, 0.4) 80% 35% 2px 4px;
+                box-taper: 12% 4%;
+                box-tail: bottom-left 20px;
+                transform: scale(1.05) skewX(10deg);
+                filter: pulse(0.3, 2.5, 0.5, 0.25);
+                border-filter: stripe(0.25, 8, 1.5, 0.6);
+                sprite-fill: horizontal 65% reverse;
+                sprite-fill-center: false;
+            }");
+        var p2 = new Box();
+        cssRich.ApplyTo(p2, "card", null);
+        var bs2 = cssRich.ResolveBoxStyle("card", null);
+        Check("Css.BoxShineLightOuterShape",
+            bs2 != null
+            && bs2.normal.look.shadowOuterOnly
+            && bs2.normal.look.shineEdge == ShineEdge.Bottom
+            && MathF.Abs(bs2.normal.look.shineHeight - 0.45f) < 0.01f
+            && MathF.Abs(bs2.normal.look.shineEndAlpha - 0.1f) < 0.01f
+            && bs2.normal.look.lightHeightUnit == LightHeightUnit.Fraction
+            && MathF.Abs(bs2.normal.look.lightHeight - 0.35f) < 0.01f
+            && MathF.Abs(bs2.normal.look.taper.x - 0.12f) < 0.001f
+            && MathF.Abs(bs2.normal.look.taper.y - 0.04f) < 0.001f
+            && bs2.normal.look.tail == TailCorner.BottomLeft
+            && MathF.Abs(bs2.normal.look.tailSize - 20f) < 0.01f
+            && MathF.Abs(bs2.normal.look.shear - 10f) < 0.01f
+            && bs2.normal.fillImageMode == ImageFillMode.Contain
+            && MathF.Abs(bs2.normal.look.fillImagePosition.x - 0.5f) < 0.01f
+            && MathF.Abs(bs2.normal.look.fillImagePosition.y - (-0.5f)) < 0.01f);
+        Check("Css.SpriteFillProps",
+            p2.SpriteFillMethod == SpriteFillMethod.Horizontal
+            && MathF.Abs(p2.SpriteFillAmount - 0.65f) < 0.01f
+            && p2.SpriteFillFromEnd
+            && !p2.SpriteFillCenter);
+        var fltPulse = cssRich.ResolveFilter("card", null);
+        var bfltStripe = cssRich.ResolveBorderFilter("card", null);
+        Check("Css.FilterPulseAndBorderStripe",
+            fltPulse != null && fltPulse.EffectKeys.Contains("shared/effects/Pulse.fx")
+            && MathF.Abs(fltPulse.FxParams.y - 0.3f) < 0.01f
+            && bfltStripe != null && bfltStripe.EffectKeys.Contains("shared/effects/Stripe.fx")
+            && MathF.Abs(bfltStripe.FxParams.y - 8f) < 0.01f);
+
+        // UiCompiler codegen: background-image + border-radius -> FillImage + BorderEffects
+        var compiled = UiCompiler.Compile(
+            "TestCard", "TestNs",
+            "<div class=\"card\"></div>",
+            @"
+            .card {
+                border-radius: 16px;
+                background-image: url('./bg.png');
+                border-filter: stripe(0.25, 8, 1.5, 0.6);
+            }",
+            sourceDirRel: "ui");
+        Check("UiCompiler.BgImageToFillImageAndBorderFx",
+            compiled.GeneratedCode.Contains(".normal.fillImage = LoadSprite(")
+            && compiled.GeneratedCode.Contains(".BorderEffects.Add(")
+            && compiled.GeneratedCode.Contains(".BorderFxParams = "));
     }
 
     // 5) UiCompiler (.html + .css -> *.ui.g.cs) + UiView + KeyframeAnim + UiListPool
@@ -407,6 +694,22 @@ static class SelfTests
         Check("UiView.KeyframeInitialApplied",
             MathF.Abs(view.PlayBtn.Alpha - 0f) < 0.01f && MathF.Abs(view.PlayBtn.ScaleX - 0.5f) < 0.01f,
             $"a={view.PlayBtn.Alpha} sx={view.PlayBtn.ScaleX}");
+
+        // CSS animation-fill-mode: none (delay'de 0% uygulanmaz) vs both (delay'de 0% uygulanir)
+        var fadeClip = new KeyframeClip("fade",
+            new KeyframeStop(0f, KeyframeMask.Opacity, opacity: 0f),
+            new KeyframeStop(1f, KeyframeMask.Opacity, opacity: 1f));
+        var boxNone = new Box { Alpha = 1f };
+        var boxBoth = new Box { Alpha = 1f };
+        var pNone = new KeyframePlayer();
+        var pBoth = new KeyframePlayer();
+        pNone.Play(fadeClip, 0.2f, Ease.Linear, delay: 0.3f, fillMode: AnimFillMode.None);
+        pBoth.Play(fadeClip, 0.2f, Ease.Linear, delay: 0.3f, fillMode: AnimFillMode.Both);
+        pNone.Step(boxNone, 0f);
+        pBoth.Step(boxBoth, 0f);
+        Check("Keyframe.FillModeDelayNoneVsBoth",
+            MathF.Abs(boxNone.Alpha - 1f) < 0.01f && MathF.Abs(boxBoth.Alpha) < 0.01f,
+            $"none={boxNone.Alpha} both={boxBoth.Alpha}");
 
         // Ilk gercek kare (agir yukleme spike'i 0.1s): animasyonun basini yutmaz, t=0 ekrana cizilir
         stage.Tick(0.1f);
@@ -567,9 +870,21 @@ static class SelfTests
         var screen = stage.CurrentScene?.ChildCount > 0 ? stage.CurrentScene.ChildAt(0) as UiView : null;
         Check("E2E.LobbyScreenMountedWithChildren", screen != null && screen.ChildCount > 0);
 
-        // 2. derleme + sicak reload (eski ALC Unload, yeni ALC yuklenir)
+        // 2. derleme + sicak reload: LobbyScreen'e gecip reload'ta Login'e dusmedigini ve ayni BoardClient'i korudugunu dogrula
+        var savedClient = (stage.CurrentScene as Digiplay.Board.LoginScreenBase)?.Client;
+        var lobbyType = stage.CurrentScene?.GetType().Assembly.GetType("GinRummy.UI.LobbyScreen");
+        if (lobbyType != null && savedClient != null)
+            stage.Goto((Node)Activator.CreateInstance(lobbyType, new object[] { savedClient }));
+        lobbyType = null; // eski ALC referansi birak
+
         bool ok2 = host.CompileAndLoad();
+        var afterLobby = stage.CurrentScene as Digiplay.Board.LobbyScreenBase;
         Check("E2E.HotReloadSecondPass", ok2 && host.ReloadCount == 2 && stage.CurrentScene != null, host.LastError);
+        Check("E2E.HotReloadPreservesScreenAndClient",
+            afterLobby != null
+            && afterLobby.GetType().FullName == "GinRummy.UI.LobbyScreen"
+            && ReferenceEquals(afterLobby.Client, savedClient),
+            $"scene={stage.CurrentScene?.GetType().FullName} sameClient={ReferenceEquals(afterLobby?.Client, savedClient)}");
 
         // 8) Otomatik SyncUi (Invalidate yok), Reusable Props + <slot />, Build-Time Tema
         TestAutoSyncReusableAndBuildTimeTheme();
@@ -627,8 +942,18 @@ static class SelfTests
             File.WriteAllText(Path.Combine(tmp, "src", "themes", "xmas", "tokens.css"), ":root { --bg: #aa1122; }");
             File.WriteAllText(Path.Combine(tmp, "src", "themes", "ramazan", "tokens.css"), ":root { --bg: #00ff00; }");
 
-            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "Home.html"), "<div class=\"p\"><img src=\"shared/sprites/bg.png\" /></div>");
-            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "Home.css"), ".p { background: var(--bg); }");
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "home-view.html"),
+                "<!DOCTYPE html>\n<html><head>\n" +
+                "<link rel=\"stylesheet\" href=\"../../shared/tokens.css\" />\n" +
+                "<link rel=\"stylesheet\" href=\"./home-style.css\" />\n" +
+                "<style>.p > img { width: 64px; height: 64px; }</style>\n" +
+                "</head><body><div class=\"p\"><img src=\"shared/sprites/bg.png\" /></div></body></html>");
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "home-style.css"),
+                "@import \"./extra.css\";\n.p { background: var(--bg); }");
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "extra.css"),
+                "@import \"./home-style.css\";\n.p { padding: 12px; }");
+            File.WriteAllText(Path.Combine(tmp, "src", "features", "home", "Home.cs"),
+                "using Digiplay;\nnamespace ThemeGame.UI;\n[UiTemplate(\"./home-view.html\")]\npublic partial class Home { }\n");
 
             // Varsayilan bg (64x64), xmas override bg (128x128), ramazan ozel (32x32 -> hic girmemeli)
             File.WriteAllBytes(Path.Combine(tmp, "src", "shared", "sprites", "bg.png"), PngWriter.Encode(new byte[64 * 64 * 4], 64, 64, false));
@@ -641,8 +966,13 @@ static class SelfTests
                 Path.Combine(tmp, "src"),
                 Path.Combine(tmp, "src", "themes", "xmas"));
 
-            // #aa1122 = (170, 17, 34, 255)
+            // #aa1122 = (170, 17, 34, 255) + @import padding + inline <style> .p > img width: 64px
             Check("Theme.BuildTimeCssOverride", homeCs.Contains("new Color(170, 17, 34, 255)"));
+            Check("Html.FullDocLinkStyleAndCircularImport",
+                homeCs.Contains("PadLeftVal = FlexValue.Px(12f);")
+                && homeCs.Contains("WidthVal = FlexValue.Px(64f);")
+                && !homeCs.Contains("Name = \"head\"")
+                && !homeCs.Contains("Name = \"body\""));
             Check("Theme.BuildTimeAssetOverrideAndIsolation",
                 scanned.TryGetValue("shared/sprites/bg.png", out var bgInfo)
                 && bgInfo.Width == 128
@@ -656,7 +986,7 @@ static class SelfTests
                 ".rc { display: flex; justify-content: center; align-items: center; } .ce { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }");
             string dc = defRes.GeneratedCode;
             Check("HtmlDefaults.DivBlockAnd16pxAndNoEllipsis",
-                dc.Contains("_n0.Layout = LayoutMode.Vertical;")
+                dc.Contains("_n0.FlexDir = FlexDirection.Column;")
                 && dc.Contains("_n0.TextSize = 16f;")
                 && dc.Contains("_n0.TextEllipsis = false;"));
             Check("HtmlDefaults.ButtonCenteredText",
@@ -753,12 +1083,13 @@ static class SelfTests
             File.WriteAllBytes(Path.Combine(offerDir, "src", "sprites", "gift.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
             File.WriteAllBytes(Path.Combine(offerDir, "src", "sprites", "unused_draft.png"), PngWriter.Encode(new byte[32 * 32 * 4], 32, 32, false));
             File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.html"),
-                "<div id=\"popup\" class=\"pop\"><img src=\"./sprites/gift.png\" /><span>{Title}</span><button id=\"buyBtn\" onclick=\"Buy\">BUY</button></div>");
+                "<link rel=\"stylesheet\" href=\"./OfferPopup.css\" />\n<div id=\"popup\" class=\"pop\"><img src=\"./sprites/gift.png\" /><span>{Title}</span><button id=\"buyBtn\" onclick=\"Buy\">BUY</button></div>");
             File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.css"),
                 ".pop { width: 300px; height: 200px; background: #223344; border-radius: 12px; }");
             File.WriteAllText(Path.Combine(offerDir, "src", "OfferPopup.cs"), @"
                 using Digiplay;
                 namespace WelcomeOffer.UI;
+                [UiTemplate(""./OfferPopup.html"")]
                 public partial class OfferPopup {
                     public string Title = ""Welcome Pack!"";
                     public int Bought;
@@ -1000,9 +1331,11 @@ static class SelfTests
             "<div class=\"root\"><img class=\"bg\" src=\"a.png\" /><span class=\"ver\">v1</span></div>",
             ".root { width: 100%; height: 100%; overflow: hidden; } .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } .ver { position: absolute; right: 18px; bottom: 10px; }");
         Check("Css.FullSizeAndAbsRightBottom",
-            cssFull.GeneratedCode.Contains("_n0.Grow = 1f;")
-            && cssFull.GeneratedCode.Contains("_n1.AnchorMax = new Vec2(1f, 1f);")
-            && cssFull.GeneratedCode.Contains("_n2.AnchoredPos = new Vec2(-18f, -10f);"));
+            cssFull.GeneratedCode.Contains("_n0.WidthVal = FlexValue.Percent(100f);")
+            && cssFull.GeneratedCode.Contains("_n0.HeightVal = FlexValue.Percent(100f);")
+            && cssFull.GeneratedCode.Contains("_n1.PositionType = FlexPosition.Absolute;")
+            && cssFull.GeneratedCode.Contains("_n2.InsetRight = FlexValue.Px(18f);")
+            && cssFull.GeneratedCode.Contains("_n2.InsetBottom = FlexValue.Px(10f);"));
 
         // G) FitPerspective otomatik z + farkli aspect + perspektif pointer hit-test
         var pStage = new Stage(1280, 720);
@@ -1096,8 +1429,11 @@ static class SelfTests
                 "<div class=\"c\"></div>",
                 ".c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin-left: -120px; margin-top: 40px; }");
             Check("Css.PercentAnchorAndTranslate",
-                ancUi.GeneratedCode.Contains("_n0.AnchoredPos = new Vec2(-120f, 40f);")
-                && !ancUi.GeneratedCode.Contains("_n0.AnchorMin = new Vec2(0f"));
+                ancUi.GeneratedCode.Contains("_n0.PositionType = FlexPosition.Absolute;")
+                && ancUi.GeneratedCode.Contains("_n0.InsetLeft = FlexValue.Percent(50f);")
+                && ancUi.GeneratedCode.Contains("_n0.InsetTop = FlexValue.Percent(50f);")
+                && ancUi.GeneratedCode.Contains("_n0.MarginLeftVal = FlexValue.Px(-120f);")
+                && ancUi.GeneratedCode.Contains("_n0.MarginTopVal = FlexValue.Px(40f);"));
 
             var inlUi = UiCompiler.Compile("InlTest", "Demo.UI",
                 "<div style=\"width: 100%; height: 100%; background: radial-gradient(#78009c, #1c0129); border-radius: 12px;\"></div>", "");
@@ -1140,13 +1476,12 @@ static class SelfTests
                 "<div class=\"logo-container\"><img src=\"a.png\" style=\"left: 200px\" /><img src=\"c.png\" style=\"transform: translate(-50%, -50%)\" /><div><img src=\"b.png\" /></div></div>",
                 ".logo-container img { position: absolute; opacity: 0.8; }\n.logo-container > img { width: 200px; }\n");
             Check("Css.TagAndDescendantSelectors",
-                descUi.GeneratedCode.Contains("_n1.IgnoreLayout = true;")
-                && descUi.GeneratedCode.Contains("_n1.Width = 200f;")
-                && descUi.GeneratedCode.Contains("_n1.Pivot = new Vec2(0f, 0f);")
-                && descUi.GeneratedCode.Contains("_n1.AnchoredPos = new Vec2(200f, 0f);")
+                descUi.GeneratedCode.Contains("_n1.PositionType = FlexPosition.Absolute;")
+                && descUi.GeneratedCode.Contains("_n1.WidthVal = FlexValue.Px(200f);")
+                && descUi.GeneratedCode.Contains("_n1.InsetLeft = FlexValue.Px(200f);")
                 && !descUi.GeneratedCode.Contains("_n2.Pivot = new Vec2(0f, 0f);") // translate(-50%,-50%) -> default (0.5, 0.5)
-                && descUi.GeneratedCode.Contains("_n4.IgnoreLayout = true;")
-                && !descUi.GeneratedCode.Contains("_n4.Width = 200f;"));
+                && descUi.GeneratedCode.Contains("_n4.PositionType = FlexPosition.Absolute;")
+                && !descUi.GeneratedCode.Contains("_n4.WidthVal = FlexValue.Px(200f);"));
 
             // M) Locale UTF-8 karakterleri (Turkce/aksanli + ekstra sembol) FontBaker charset'ine dahil edilir
             var mergedCp = FontBaker.ParseCharset(FontBaker.DefaultCharset, new int[] { '₺', 'ğ', 'ş', 'İ', '¡' });

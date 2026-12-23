@@ -53,7 +53,7 @@ public static class UiCompiler
         string className,
         string ns,
         string html,
-        string css,
+        string css = null,
         string globalTokensCss = null,
         ProjectConfig config = null,
         Dictionary<string, AssetInfo> knownAssets = null,
@@ -62,15 +62,36 @@ public static class UiCompiler
         string htmlSourcePath = null,
         string cssSourcePath = null,
         bool hasCustomBase = false,
-        string baseClass = "UiView")
+        string baseClass = "UiView",
+        Func<string, string, (string ResolvedPath, string Content)> resolveFile = null,
+        string templateBasePath = null)
     {
         var result = new UiCompileResult { ClassName = className };
-        string combinedCss = string.IsNullOrEmpty(globalTokensCss)
-            ? (css ?? "")
-            : globalTokensCss + "\n" + (css ?? "");
-
-        var sheet = CssStyleSheet.Parse(combinedCss);
         var doc = HtmlTemplate.Parse(html ?? "");
+
+        // 1) Belge sirasina gore tum <link rel="stylesheet"> ve <style> bloklarini + @import'lari topla.
+        var cssSb = new StringBuilder();
+        var visitedCss = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string lastLinkedCssPath = null;
+        string basePath = !string.IsNullOrEmpty(templateBasePath) ? templateBasePath : (htmlSourcePath ?? "");
+
+        if (!string.IsNullOrEmpty(globalTokensCss))
+        {
+            cssSb.Append(CssStyleSheet.ExpandImports(globalTokensCss, basePath, resolveFile, visitedCss, result.Warnings));
+            cssSb.Append('\n');
+        }
+
+        CollectStylesFromTree(doc, basePath, resolveFile, visitedCss, cssSb, result.Warnings, className, ref lastLinkedCssPath);
+
+        if (!string.IsNullOrEmpty(css))
+        {
+            cssSb.Append(CssStyleSheet.ExpandImports(css, cssSourcePath ?? basePath, resolveFile, visitedCss, result.Warnings));
+            cssSb.Append('\n');
+        }
+
+        string combinedCss = cssSb.ToString();
+        var sheet = CssStyleSheet.Parse(combinedCss);
+        string effectiveCssPath = !string.IsNullOrEmpty(cssSourcePath) ? cssSourcePath : lastLinkedCssPath;
 
         var ctx = new EmitCtx
         {
@@ -81,16 +102,102 @@ public static class UiCompiler
             KnownLocKeys = knownLocKeys,
             SourceDirRel = sourceDirRel,
             HtmlSourcePath = htmlSourcePath,
-            CssSourcePath = cssSourcePath,
-            RawCss = css ?? "",
+            CssSourcePath = effectiveCssPath,
+            RawCss = combinedCss,
             Result = result
         };
 
-        for (int i = 0; i < doc.Children.Count; i++)
-            EmitElement(ctx, doc.Children[i], "this");
+        // 2) Render koku: tam HTML belgesinde <body> cocuklari, fragment'ta metadata haric kok elemanlar.
+        var renderRoot = FindBodyContainer(doc) ?? doc;
+        for (int i = 0; i < renderRoot.Children.Count; i++)
+        {
+            var ch = renderRoot.Children[i];
+            if (IsMetadataTag(ch.Tag))
+                continue;
+            EmitElement(ctx, ch, "this");
+        }
 
         result.GeneratedCode = AssembleClass(ctx, ns, hasCustomBase, baseClass);
         return result;
+    }
+
+    static bool IsMetadataTag(string tag)
+        => tag is "head" or "link" or "style" or "meta" or "title" or "script";
+
+    static HtmlElement FindBodyContainer(HtmlElement doc)
+    {
+        for (int i = 0; i < doc.Children.Count; i++)
+        {
+            var ch = doc.Children[i];
+            if (ch.Tag == "body") return ch;
+            if (ch.Tag == "html")
+            {
+                for (int j = 0; j < ch.Children.Count; j++)
+                    if (ch.Children[j].Tag == "body")
+                        return ch.Children[j];
+            }
+        }
+        return null;
+    }
+
+    static void CollectStylesFromTree(
+        HtmlElement node,
+        string htmlBasePath,
+        Func<string, string, (string ResolvedPath, string Content)> resolveFile,
+        HashSet<string> visited,
+        StringBuilder cssSb,
+        List<string> warnings,
+        string className,
+        ref string lastLinkedCssPath)
+    {
+        for (int i = 0; i < node.Children.Count; i++)
+        {
+            var el = node.Children[i];
+            if (el.Tag == "link")
+            {
+                el.Attrs.TryGetValue("href", out string href);
+                el.Attrs.TryGetValue("rel", out string rel);
+                bool isStylesheet = string.Equals(rel, "stylesheet", StringComparison.OrdinalIgnoreCase)
+                    || (string.IsNullOrEmpty(rel) && !string.IsNullOrEmpty(href) && href.EndsWith(".css", StringComparison.OrdinalIgnoreCase));
+                if (isStylesheet && !string.IsNullOrEmpty(href))
+                {
+                    if (resolveFile == null)
+                    {
+                        warnings.Add($"[{className}] Cannot resolve <link href=\"{href}\"> without file resolver.");
+                    }
+                    else
+                    {
+                        var (resolved, content) = resolveFile(htmlBasePath, href);
+                        if (content == null)
+                        {
+                            warnings.Add($"[{className}] Stylesheet not found: '{href}'");
+                        }
+                        else
+                        {
+                            string key = resolved ?? href;
+                            if (visited.Add(key))
+                            {
+                                lastLinkedCssPath = resolved ?? lastLinkedCssPath;
+                                cssSb.Append(CssStyleSheet.ExpandImports(content, key, resolveFile, visited, warnings));
+                                cssSb.Append('\n');
+                            }
+                        }
+                    }
+                }
+            }
+            else if (el.Tag == "style")
+            {
+                if (!string.IsNullOrWhiteSpace(el.Text))
+                {
+                    cssSb.Append(CssStyleSheet.ExpandImports(el.Text, htmlBasePath, resolveFile, visited, warnings));
+                    cssSb.Append('\n');
+                }
+            }
+            else if (el.Tag is "html" or "head" or "body")
+            {
+                CollectStylesFromTree(el, htmlBasePath, resolveFile, visited, cssSb, warnings, className, ref lastLinkedCssPath);
+            }
+        }
     }
 
     static void EmitElement(EmitCtx ctx, HtmlElement el, string parentVar)
@@ -159,23 +266,38 @@ public static class UiCompiler
         // Standart HTML varsayilanlari + CSS layout ozellikleri
         EmitLayoutProps(ctx, varName, el.Tag, isCustomComponent, cls, inlineStyle);
 
-        // background-image: url("...") runtime sprite + asset dogrulama
+        // Paylasilan BoxStyle (normal + :active/:disabled/.selected + transition + inline style + tag/descendant)
+        var bs = ctx.Sheet.ResolveBoxStyle(cls, inlineStyle, ctx.Ancestors);
+
+        // background-image: url("...") — radius/border/arka plan/shine/light varsa FillImage (yuvarlak kirpma + katmanlar),
+        // yoksa geriye uyumlu Sprite yolu.
         string bgImg = ctx.Sheet.ResolveBackgroundImage(cls, inlineStyle, ctx.Ancestors);
+        bool bgAsFillImage = false;
         if (!string.IsNullOrEmpty(bgImg))
         {
             bgImg = DependencyGraph.ResolveAssetKey(bgImg, ctx.SourceDirRel);
             ctx.Result.ReferencedAssets.Add(bgImg);
             if (ctx.KnownAssets != null && !ctx.KnownAssets.ContainsKey(bgImg))
                 ctx.Result.Warnings.Add($"[{ctx.ClassName}] Missing background-image asset '{bgImg}'");
-            ctx.BuildBody.AppendLine($"        {varName}.Sprite = LoadSprite({Quote(bgImg)});");
+            const BoxLookFields FillImageTriggers =
+                BoxLookFields.Radius | BoxLookFields.Border | BoxLookFields.Fill |
+                BoxLookFields.Shine | BoxLookFields.InnerShadow | BoxLookFields.Light | BoxLookFields.FillImage;
+            bgAsFillImage = bs != null && (bs.normal.overrides & FillImageTriggers) != 0;
+            if (!bgAsFillImage)
+                ctx.BuildBody.AppendLine($"        {varName}.Sprite = LoadSprite({Quote(bgImg)});");
         }
 
-        // Paylasilan BoxStyle (normal + :active/:disabled/.selected + transition + inline style + tag/descendant)
-        var bs = ctx.Sheet.ResolveBoxStyle(cls, inlineStyle, ctx.Ancestors);
         if (bs != null)
         {
+            if (bgAsFillImage)
+            {
+                bs.normal.overrides |= BoxLookFields.FillImage;
+                if (bs.normal.look.fillImageTint.a == 0) bs.normal.look.fillImageTint = Color.White;
+            }
             string sVar = "_s" + ctx.Styles.Count;
             ctx.Styles.Add((sVar, bs));
+            if (bgAsFillImage)
+                ctx.BuildBody.AppendLine($"        {sVar}.normal.fillImage = LoadSprite({Quote(bgImg)});");
             ctx.BuildBody.AppendLine($"        {varName}.Style = {sVar};");
         }
 
@@ -190,10 +312,10 @@ public static class UiCompiler
                 ctx.Clips.Add((cVar, clip));
             }
             ctx.BuildBody.AppendLine(
-                $"        AttachAnim({varName}, {cVar}, {F(anim.Duration)}, Ease.{anim.Ease}, {B(anim.Loop)}, {B(anim.Alternate)}, {F(anim.Delay)});");
+                $"        AttachAnim({varName}, {cVar}, {F(anim.Duration)}, Ease.{anim.Ease}, {B(anim.Loop)}, {B(anim.Alternate)}, {F(anim.Delay)}, AnimFillMode.{anim.FillMode});");
         }
 
-        // CSS filter: shine(...) / grayscale(...) / vignette(...) / url("...fx") -> PixelEffect zinciri
+        // CSS filter: shine(...) / pulse(...) / stripe(...) / grayscale(...) / vignette(...) / url("...fx") -> PixelEffect zinciri
         var flt = ctx.Sheet.ResolveFilter(cls, inlineStyle, ctx.Ancestors);
         if (flt != null && flt.EffectKeys.Count > 0)
         {
@@ -208,6 +330,22 @@ public static class UiCompiler
             }
             if (flt.FxParams.x != 0f || flt.FxParams.y != 0f || flt.FxParams.z != 0f || flt.FxParams.w != 0f)
                 ctx.BuildBody.AppendLine($"        {varName}.FxParams = {V4(flt.FxParams)};");
+        }
+
+        // CSS border-filter: bagimsiz border FX zinciri
+        var bflt = ctx.Sheet.ResolveBorderFilter(cls, inlineStyle, ctx.Ancestors);
+        if (bflt != null && bflt.EffectKeys.Count > 0)
+        {
+            for (int fi = 0; fi < bflt.EffectKeys.Count; fi++)
+            {
+                string fxKey = bflt.EffectKeys[fi].StartsWith("shared/", StringComparison.OrdinalIgnoreCase)
+                    ? bflt.EffectKeys[fi]
+                    : DependencyGraph.ResolveAssetKey(bflt.EffectKeys[fi], ctx.SourceDirRel);
+                ctx.Result.ReferencedAssets.Add(fxKey);
+                ctx.BuildBody.AppendLine($"        if (LoadEffect({Quote(fxKey)}) is PixelEffect _bfx_{varName}_{fi}) {varName}.BorderEffects.Add(_bfx_{varName}_{fi});");
+            }
+            if (bflt.FxParams.x != 0f || bflt.FxParams.y != 0f || bflt.FxParams.z != 0f || bflt.FxParams.w != 0f)
+                ctx.BuildBody.AppendLine($"        {varName}.BorderFxParams = {V4(bflt.FxParams)};");
         }
 
         // <img src="..."> runtime sprite + asset dogrulama
@@ -391,6 +529,14 @@ public static class UiCompiler
         return fName;
     }
 
+    static string FV(FlexValue v) => v.Unit switch
+    {
+        FlexUnit.Point => $"FlexValue.Px({F(v.Value)})",
+        FlexUnit.Percent => $"FlexValue.Percent({F(v.Value)})",
+        FlexUnit.Auto => "FlexValue.Auto",
+        _ => "FlexValue.Undefined",
+    };
+
     static void EmitLayoutProps(EmitCtx ctx, string varName, string tag, bool isCustomComponent, string cls, string inlineStyle)
     {
         var probe = new Box();
@@ -402,7 +548,7 @@ public static class UiCompiler
             probe.TextSize = 16f;
             probe.TextEllipsis = false;
             if (tag == "div")
-                probe.Layout = LayoutMode.Vertical;
+                probe.FlexDir = FlexDirection.Column;
             else if (tag == "button")
             {
                 probe.TextAlign = TextAlign.Center;
@@ -412,36 +558,56 @@ public static class UiCompiler
 
         ctx.Sheet.ApplyTo(probe, cls, inlineStyle, ctx.Ancestors);
 
-        if (probe.Layout != def.Layout) ctx.BuildBody.AppendLine($"        {varName}.Layout = LayoutMode.{probe.Layout};");
-        if (probe.Reverse != def.Reverse) ctx.BuildBody.AppendLine($"        {varName}.Reverse = {B(probe.Reverse)};");
-        if (probe.Width != def.Width) ctx.BuildBody.AppendLine($"        {varName}.Width = {F(probe.Width)};");
-        if (probe.Height != def.Height) ctx.BuildBody.AppendLine($"        {varName}.Height = {F(probe.Height)};");
-        if (probe.MinWidth != def.MinWidth) ctx.BuildBody.AppendLine($"        {varName}.MinWidth = {F(probe.MinWidth)};");
-        if (probe.MaxWidth != def.MaxWidth) ctx.BuildBody.AppendLine($"        {varName}.MaxWidth = {F(probe.MaxWidth)};");
-        if (probe.MinHeight != def.MinHeight) ctx.BuildBody.AppendLine($"        {varName}.MinHeight = {F(probe.MinHeight)};");
-        if (probe.MaxHeight != def.MaxHeight) ctx.BuildBody.AppendLine($"        {varName}.MaxHeight = {F(probe.MaxHeight)};");
+        if (probe.FlexDir != def.FlexDir) ctx.BuildBody.AppendLine($"        {varName}.FlexDir = FlexDirection.{probe.FlexDir};");
+        if (probe.FlexWrap != def.FlexWrap) ctx.BuildBody.AppendLine($"        {varName}.FlexWrap = FlexWrap.{probe.FlexWrap};");
+        if (probe.WidthVal != def.WidthVal) ctx.BuildBody.AppendLine($"        {varName}.WidthVal = {FV(probe.WidthVal)};");
+        if (probe.HeightVal != def.HeightVal) ctx.BuildBody.AppendLine($"        {varName}.HeightVal = {FV(probe.HeightVal)};");
+        if (probe.MinWidthVal != def.MinWidthVal) ctx.BuildBody.AppendLine($"        {varName}.MinWidthVal = {FV(probe.MinWidthVal)};");
+        if (probe.MaxWidthVal != def.MaxWidthVal) ctx.BuildBody.AppendLine($"        {varName}.MaxWidthVal = {FV(probe.MaxWidthVal)};");
+        if (probe.MinHeightVal != def.MinHeightVal) ctx.BuildBody.AppendLine($"        {varName}.MinHeightVal = {FV(probe.MinHeightVal)};");
+        if (probe.MaxHeightVal != def.MaxHeightVal) ctx.BuildBody.AppendLine($"        {varName}.MaxHeightVal = {FV(probe.MaxHeightVal)};");
+        if (probe.BasisVal != def.BasisVal) ctx.BuildBody.AppendLine($"        {varName}.BasisVal = {FV(probe.BasisVal)};");
         if (probe.Grow != def.Grow) ctx.BuildBody.AppendLine($"        {varName}.Grow = {F(probe.Grow)};");
         if (probe.Shrink != def.Shrink) ctx.BuildBody.AppendLine($"        {varName}.Shrink = {F(probe.Shrink)};");
-        if (probe.Spacing != def.Spacing) ctx.BuildBody.AppendLine($"        {varName}.Spacing = {F(probe.Spacing)};");
-        if (probe.AlignChildren != def.AlignChildren) ctx.BuildBody.AppendLine($"        {varName}.AlignChildren = LayoutAlign.{probe.AlignChildren};");
-        if (probe.AlignSelf != def.AlignSelf) ctx.BuildBody.AppendLine($"        {varName}.AlignSelf = LayoutAlignSelf.{probe.AlignSelf};");
-        if (probe.JustifyChildren != def.JustifyChildren) ctx.BuildBody.AppendLine($"        {varName}.JustifyChildren = LayoutJustify.{probe.JustifyChildren};");
+        if (probe.RowGap != def.RowGap) ctx.BuildBody.AppendLine($"        {varName}.RowGap = {F(probe.RowGap)};");
+        if (probe.ColumnGap != def.ColumnGap) ctx.BuildBody.AppendLine($"        {varName}.ColumnGap = {F(probe.ColumnGap)};");
+        if (probe.AlignItems != def.AlignItems) ctx.BuildBody.AppendLine($"        {varName}.AlignItems = FlexAlign.{probe.AlignItems};");
+        if (probe.AlignContent != def.AlignContent) ctx.BuildBody.AppendLine($"        {varName}.AlignContent = FlexAlign.{probe.AlignContent};");
+        if (probe.AlignSelfVal != def.AlignSelfVal) ctx.BuildBody.AppendLine($"        {varName}.AlignSelfVal = FlexAlign.{probe.AlignSelfVal};");
+        if (probe.JustifyContent != def.JustifyContent) ctx.BuildBody.AppendLine($"        {varName}.JustifyContent = FlexJustify.{probe.JustifyContent};");
+        if (probe.PositionType != def.PositionType) ctx.BuildBody.AppendLine($"        {varName}.PositionType = FlexPosition.{probe.PositionType};");
+        if (probe.BoxSizing != def.BoxSizing) ctx.BuildBody.AppendLine($"        {varName}.BoxSizing = FlexBoxSizing.{probe.BoxSizing};");
+        if (probe.InsetLeft != def.InsetLeft) ctx.BuildBody.AppendLine($"        {varName}.InsetLeft = {FV(probe.InsetLeft)};");
+        if (probe.InsetTop != def.InsetTop) ctx.BuildBody.AppendLine($"        {varName}.InsetTop = {FV(probe.InsetTop)};");
+        if (probe.InsetRight != def.InsetRight) ctx.BuildBody.AppendLine($"        {varName}.InsetRight = {FV(probe.InsetRight)};");
+        if (probe.InsetBottom != def.InsetBottom) ctx.BuildBody.AppendLine($"        {varName}.InsetBottom = {FV(probe.InsetBottom)};");
+        if (!float.IsNaN(probe.AspectRatio)) ctx.BuildBody.AppendLine($"        {varName}.AspectRatio = {F(probe.AspectRatio)};");
+        if (probe.Order != def.Order) ctx.BuildBody.AppendLine($"        {varName}.Order = {probe.Order};");
+        if (probe.TranslateX != def.TranslateX) ctx.BuildBody.AppendLine($"        {varName}.TranslateX = {FV(probe.TranslateX)};");
+        if (probe.TranslateY != def.TranslateY) ctx.BuildBody.AppendLine($"        {varName}.TranslateY = {FV(probe.TranslateY)};");
         if (probe.OverflowX != def.OverflowX) ctx.BuildBody.AppendLine($"        {varName}.OverflowX = OverflowMode.{probe.OverflowX};");
         if (probe.OverflowY != def.OverflowY) ctx.BuildBody.AppendLine($"        {varName}.OverflowY = OverflowMode.{probe.OverflowY};");
-        if (probe.IgnoreLayout != def.IgnoreLayout) ctx.BuildBody.AppendLine($"        {varName}.IgnoreLayout = {B(probe.IgnoreLayout)};");
         if (probe.SortingOrder != def.SortingOrder) ctx.BuildBody.AppendLine($"        {varName}.SortingOrder = {probe.SortingOrder};");
         if (probe.BlocksRaycast != def.BlocksRaycast) ctx.BuildBody.AppendLine($"        {varName}.BlocksRaycast = {B(probe.BlocksRaycast)};");
         if (!probe.Visible) ctx.BuildBody.AppendLine($"        {varName}.Visible = false;");
-        if (NotEq(probe.Padding, def.Padding)) ctx.BuildBody.AppendLine($"        {varName}.Padding = {V4(probe.Padding)};");
-        if (NotEq(probe.Margin, def.Margin)) ctx.BuildBody.AppendLine($"        {varName}.Margin = {V4(probe.Margin)};");
-        if (NotEq(probe.AnchorMin, def.AnchorMin)) ctx.BuildBody.AppendLine($"        {varName}.AnchorMin = {V2(probe.AnchorMin)};");
-        if (NotEq(probe.AnchorMax, def.AnchorMax)) ctx.BuildBody.AppendLine($"        {varName}.AnchorMax = {V2(probe.AnchorMax)};");
+        if (probe.PadLeftVal != def.PadLeftVal) ctx.BuildBody.AppendLine($"        {varName}.PadLeftVal = {FV(probe.PadLeftVal)};");
+        if (probe.PadTopVal != def.PadTopVal) ctx.BuildBody.AppendLine($"        {varName}.PadTopVal = {FV(probe.PadTopVal)};");
+        if (probe.PadRightVal != def.PadRightVal) ctx.BuildBody.AppendLine($"        {varName}.PadRightVal = {FV(probe.PadRightVal)};");
+        if (probe.PadBottomVal != def.PadBottomVal) ctx.BuildBody.AppendLine($"        {varName}.PadBottomVal = {FV(probe.PadBottomVal)};");
+        if (probe.MarginLeftVal != def.MarginLeftVal) ctx.BuildBody.AppendLine($"        {varName}.MarginLeftVal = {FV(probe.MarginLeftVal)};");
+        if (probe.MarginTopVal != def.MarginTopVal) ctx.BuildBody.AppendLine($"        {varName}.MarginTopVal = {FV(probe.MarginTopVal)};");
+        if (probe.MarginRightVal != def.MarginRightVal) ctx.BuildBody.AppendLine($"        {varName}.MarginRightVal = {FV(probe.MarginRightVal)};");
+        if (probe.MarginBottomVal != def.MarginBottomVal) ctx.BuildBody.AppendLine($"        {varName}.MarginBottomVal = {FV(probe.MarginBottomVal)};");
         if (NotEq(probe.Pivot, def.Pivot)) ctx.BuildBody.AppendLine($"        {varName}.Pivot = {V2(probe.Pivot)};");
         if (NotEq(probe.AnchoredPos, def.AnchoredPos)) ctx.BuildBody.AppendLine($"        {varName}.AnchoredPos = {V2(probe.AnchoredPos)};");
         if (probe.TextSize != def.TextSize) ctx.BuildBody.AppendLine($"        {varName}.TextSize = {F(probe.TextSize)};");
         if (probe.TextWeight != def.TextWeight) ctx.BuildBody.AppendLine($"        {varName}.TextWeight = {F(probe.TextWeight)};");
         if (probe.TextSkew != def.TextSkew) ctx.BuildBody.AppendLine($"        {varName}.TextSkew = {F(probe.TextSkew)};");
         if (probe.SpriteFit != def.SpriteFit) ctx.BuildBody.AppendLine($"        {varName}.SpriteFit = SpriteFit.{probe.SpriteFit};");
+        if (probe.SpriteFillCenter != def.SpriteFillCenter) ctx.BuildBody.AppendLine($"        {varName}.SpriteFillCenter = {B(probe.SpriteFillCenter)};");
+        if (probe.SpriteFillMethod != def.SpriteFillMethod) ctx.BuildBody.AppendLine($"        {varName}.SpriteFillMethod = SpriteFillMethod.{probe.SpriteFillMethod};");
+        if (probe.SpriteFillAmount != def.SpriteFillAmount) ctx.BuildBody.AppendLine($"        {varName}.SpriteFillAmount = {F(probe.SpriteFillAmount)};");
+        if (probe.SpriteFillFromEnd != def.SpriteFillFromEnd) ctx.BuildBody.AppendLine($"        {varName}.SpriteFillFromEnd = {B(probe.SpriteFillFromEnd)};");
         if (probe.TextAlign != def.TextAlign) ctx.BuildBody.AppendLine($"        {varName}.TextAlign = TextAlign.{probe.TextAlign};");
         if (probe.TextAlignV != def.TextAlignV) ctx.BuildBody.AppendLine($"        {varName}.TextAlignV = LayoutAlign.{probe.TextAlignV};");
         if (probe.TextEllipsis != def.TextEllipsis) ctx.BuildBody.AppendLine($"        {varName}.TextEllipsis = {B(probe.TextEllipsis)};");
@@ -551,8 +717,42 @@ public static class UiCompiler
         sb.AppendLine($"        {target}.look.shadowOffset = {V2(l.shadowOffset)};");
         sb.AppendLine($"        {target}.look.shadowBlur = {F(l.shadowBlur)};");
         sb.AppendLine($"        {target}.look.shadowGrow = {F(l.shadowGrow)};");
+        if (l.shadowOuterOnly)
+            sb.AppendLine($"        {target}.look.shadowOuterOnly = true;");
         sb.AppendLine($"        {target}.look.innerShadowColor = {C(l.innerShadowColor)};");
         sb.AppendLine($"        {target}.look.innerShadowBlur = {F(l.innerShadowBlur)};");
+        if (l.innerShadowOffset.x != 0f || l.innerShadowOffset.y != 0f)
+            sb.AppendLine($"        {target}.look.innerShadowOffset = {V2(l.innerShadowOffset)};");
+        if (l.lightColor.a != 0)
+        {
+            sb.AppendLine($"        {target}.look.lightColor = {C(l.lightColor)};");
+            sb.AppendLine($"        {target}.look.lightWidth = {F(l.lightWidth)};");
+            sb.AppendLine($"        {target}.look.lightHeight = {F(l.lightHeight)};");
+            sb.AppendLine($"        {target}.look.lightHeightUnit = LightHeightUnit.{l.lightHeightUnit};");
+            sb.AppendLine($"        {target}.look.lightOffset = {V2(l.lightOffset)};");
+        }
+        if (l.shineColor.a != 0)
+        {
+            sb.AppendLine($"        {target}.look.shineColor = {C(l.shineColor)};");
+            sb.AppendLine($"        {target}.look.shineEdge = ShineEdge.{l.shineEdge};");
+            sb.AppendLine($"        {target}.look.shineHeight = {F(l.shineHeight)};");
+            sb.AppendLine($"        {target}.look.shineEndAlpha = {F(l.shineEndAlpha)};");
+        }
+        if ((st.overrides & BoxLookFields.FillImage) != 0)
+        {
+            sb.AppendLine($"        {target}.fillImageMode = ImageFillMode.{st.fillImageMode};");
+            sb.AppendLine($"        {target}.look.fillImageTint = {C(l.fillImageTint)};");
+            sb.AppendLine($"        {target}.look.fillImageSize = {V2(l.fillImageSize)};");
+            sb.AppendLine($"        {target}.look.fillImagePosition = {V2(l.fillImagePosition)};");
+            sb.AppendLine($"        {target}.look.fillImageOffset = {V2(l.fillImageOffset)};");
+        }
+        if ((st.overrides & BoxLookFields.Shape) != 0)
+        {
+            sb.AppendLine($"        {target}.look.shear = {F(l.shear)};");
+            sb.AppendLine($"        {target}.look.taper = {V2(l.taper)};");
+            sb.AppendLine($"        {target}.look.tail = TailCorner.{l.tail};");
+            sb.AppendLine($"        {target}.look.tailSize = {F(l.tailSize)};");
+        }
         sb.AppendLine($"        {target}.look.textFill = {G(in l.textFill)};");
         sb.AppendLine($"        {target}.look.textShadowColor = {C(l.textShadowColor)};");
         sb.AppendLine($"        {target}.look.textShadowOffset = {V2(l.textShadowOffset)};");

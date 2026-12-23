@@ -4,6 +4,7 @@ using Digiplay.Board;
 namespace YuzbirExtra.UI;
 
 // 101 Okey Extra Lobby ekrani: tum oyuncu, lobi listesi, online stats push ve masa listesi LobbyScreenBase'ten gelir.
+[UiTemplate("./LobbyScreen.html")]
 public partial class LobbyScreen : LobbyScreenBase
 {
     public string Leader1 = "—";

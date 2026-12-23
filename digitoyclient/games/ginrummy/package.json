@@ -1,0 +1,19 @@
+{
+  "name": "@digitoy/ginrummy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@digitoy/common": "*"
+  },
+  "scripts": {
+    "build": "esbuild src/main.tsx --bundle --format=esm --target=es2022 --jsx=automatic --jsx-import-source=preact --minify --define:__DEV__=false --loader:.png=file --loader:.jpg=file --loader:.jpeg=file --loader:.svg=file --loader:.wav=file --loader:.ogg=file --loader:.mp3=file --loader:.glb=file --asset-names=assets/[name]-[hash] --public-path=./dist/ --outfile=dist/app.js",
+    "build:dev": "esbuild src/main.tsx --bundle --format=esm --target=es2022 --jsx=automatic --jsx-import-source=preact --define:__DEV__=true --loader:.png=file --loader:.jpg=file --loader:.jpeg=file --loader:.svg=file --loader:.wav=file --loader:.ogg=file --loader:.mp3=file --loader:.glb=file --asset-names=assets/[name]-[hash] --public-path=./dist/ --outfile=dist/app.js",
+    "dev": "esbuild src/main.tsx --bundle --format=esm --target=es2022 --jsx=automatic --jsx-import-source=preact --define:__DEV__=true --loader:.png=file --loader:.jpg=file --loader:.jpeg=file --loader:.svg=file --loader:.wav=file --loader:.ogg=file --loader:.mp3=file --loader:.glb=file --asset-names=assets/[name]-[hash] --public-path=./dist/ --outfile=dist/app.js --watch",
+    "serve": "node ../tools/dev-server.mjs",
+    "pack": "..\\..\\build\\digitoyclient.exe --pack . build\\android\\app\\src\\main\\assets\\game.pak",
+    "android:dev": "node ../tools/export-android.mjs --dev",
+    "android:release": "node ../tools/export-android.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

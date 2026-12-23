@@ -1014,6 +1014,26 @@ public sealed class AssetDatabase
         return fx;
     }
 
+    // Hot-reload: diskteki .fx degisimlerini mevcut PixelEffect nesnelerine yerinde yazar.
+    // Body referansi degisince FxCompose bir sonraki draw'da shader'i otomatik yeniden derler.
+    public int ReloadEffects()
+    {
+        int updated = 0;
+        foreach (var kv in _rawEffects)
+        {
+            byte[] bytes = _source.ReadBytes(kv.Key);
+            if (bytes == null || bytes.Length == 0) continue;
+            string body = System.Text.Encoding.UTF8.GetString(bytes);
+            if (body.Length > 0 && body[0] == '\uFEFF') body = body.Substring(1);
+            if (!string.Equals(kv.Value.Body, body, StringComparison.Ordinal))
+            {
+                kv.Value.Body = body;
+                updated++;
+            }
+        }
+        return updated;
+    }
+
     public Texture LoadTexture(string key, LoadOp op = null) => LoadTexture(key, 0, 0, op);
 
     // expectedW/H: boyut onceden biliniyorsa (sprite tablosu sayfasi) placeholder onu bildirir.

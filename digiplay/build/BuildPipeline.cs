@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace Digiplay.Build;
@@ -136,34 +137,40 @@ public static class BuildPipeline
 
         if (Directory.Exists(srcDir))
         {
-            string tokensPath = Path.Combine(srcDir, "shared", "tokens.css");
-            string tokensCss = File.Exists(tokensPath) ? File.ReadAllText(tokensPath) : "";
-            if (themeDir != null)
-            {
-                string themeTokensPath = Path.Combine(themeDir, "tokens.css");
-                if (File.Exists(themeTokensPath))
-                    tokensCss = tokensCss + "\n" + File.ReadAllText(themeTokensPath);
-            }
-            string ns = DependencyGraph.ToIdentifier(cfg.Name) + ".UI";
+            var resolveFile = MakeFileResolver(srcDir, themeDir);
 
-            foreach (string htmlFile in Directory.EnumerateFiles(srcDir, "*.html", SearchOption.AllDirectories))
+            // 3) [UiTemplate("...")] tasiyan C# siniflarini Roslyn ile bul -> HTML <link>/<style>/@import ile derle.
+            foreach (var binding in DiscoverUiTemplates(srcDir))
             {
-                string rel = Path.GetRelativePath(srcDir, htmlFile).Replace('\\', '/');
-                if (DependencyGraph.IsReservedSubdir(rel))
+                if (!File.Exists(binding.HtmlPath))
+                {
+                    string warn = $"[{binding.ClassName}] UiTemplate not found: '{binding.RawPath}' ({binding.HtmlPath})";
+                    report.Warnings.Add(warn);
+                    Log.Warn("uigen", warn);
                     continue;
-                string className = Path.GetFileNameWithoutExtension(htmlFile);
-                string cssFile = Path.ChangeExtension(htmlFile, ".css");
-                string csFile = Path.ChangeExtension(htmlFile, ".cs");
-                string css = File.Exists(cssFile) ? File.ReadAllText(cssFile) : "";
-                string html = File.ReadAllText(htmlFile);
-                string sourceDirRel = Path.GetDirectoryName(rel)?.Replace('\\', '/') ?? "";
-                bool hasCustomBase = File.Exists(csFile) && HasCustomPartialBase(File.ReadAllText(csFile), className);
+                }
 
-                var uiRes = UiCompiler.Compile(className, ns, html, css, tokensCss, cfg, assets, knownLocKeys, sourceDirRel,
-                    htmlSourcePath: releaseMode ? null : htmlFile,
-                    cssSourcePath: (!releaseMode && File.Exists(cssFile)) ? cssFile : null,
-                    hasCustomBase: hasCustomBase);
-                string outFile = Path.Combine(genDir, className + ".ui.g.cs");
+                string html = File.ReadAllText(binding.HtmlPath);
+                string relHtml = Path.GetRelativePath(srcDir, binding.HtmlPath).Replace('\\', '/');
+                string sourceDirRel = Path.GetDirectoryName(relHtml)?.Replace('\\', '/') ?? "";
+
+                var uiRes = UiCompiler.Compile(
+                    binding.ClassName,
+                    binding.Namespace,
+                    html,
+                    css: null,
+                    globalTokensCss: null,
+                    config: cfg,
+                    knownAssets: assets,
+                    knownLocKeys: knownLocKeys,
+                    sourceDirRel: sourceDirRel,
+                    htmlSourcePath: releaseMode ? null : binding.HtmlPath,
+                    cssSourcePath: null,
+                    hasCustomBase: binding.HasCustomBase,
+                    resolveFile: resolveFile,
+                    templateBasePath: binding.HtmlPath);
+
+                string outFile = Path.Combine(genDir, binding.ClassName + ".ui.g.cs");
                 File.WriteAllText(outFile, uiRes.GeneratedCode, new UTF8Encoding(false));
                 report.CompiledUiViews++;
                 for (int w = 0; w < uiRes.Warnings.Count; w++)
@@ -173,8 +180,8 @@ public static class BuildPipeline
                 }
             }
 
-            // 4b) Ortak Digiplay.Board diyaloglari (digiplay/board/ui/*.html + oyunun src/shared/dialogs.css tema ezmesi)
-            CompileBoardDialogs(projectRoot, genDir, tokensCss, cfg, assets, knownLocKeys, releaseMode, report);
+            // 4b) Ortak Digiplay.Board diyaloglari (digiplay/board/ui/*.html + kendi <link> CSS'leri)
+            CompileBoardDialogs(projectRoot, srcDir, themeDir, genDir, cfg, assets, knownLocKeys, releaseMode, report);
         }
 
         return report;
@@ -268,10 +275,110 @@ public static class BuildPipeline
         return $"v2:{fi.Length}:{fi.LastWriteTimeUtc.Ticks}";
     }
 
+    sealed class UiTemplateBinding
+    {
+        public string ClassName;
+        public string Namespace;
+        public string RawPath;
+        public string HtmlPath;
+        public bool HasCustomBase;
+    }
+
+    // Tema-duyarli dosya cozumleyici: <link href="..."> ve CSS @import "..." yollarini cozer.
+    // Aktif tema varsa src/ altindaki dosya once themes/<tema>/<rel> (veya shared/ icin themes/<tema>/<dosya>) altinda aranir.
+    public static Func<string, string, (string ResolvedPath, string Content)> MakeFileResolver(string srcDir, string themeDir = null)
+    {
+        string normSrc = Path.GetFullPath(srcDir);
+        return (basePath, href) =>
+        {
+            if (string.IsNullOrWhiteSpace(href))
+                return (null, null);
+            string baseDir = !string.IsNullOrEmpty(basePath)
+                ? (Directory.Exists(basePath) ? basePath : (Path.GetDirectoryName(basePath) ?? normSrc))
+                : normSrc;
+            string full = Path.GetFullPath(Path.Combine(baseDir, href.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (!string.IsNullOrEmpty(themeDir) && Directory.Exists(themeDir) &&
+                full.StartsWith(normSrc, StringComparison.OrdinalIgnoreCase))
+            {
+                string rel = Path.GetRelativePath(normSrc, full).Replace('\\', '/');
+                string themed = Path.Combine(themeDir, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(themed))
+                    return (themed, File.ReadAllText(themed));
+                if (rel.StartsWith("shared/", StringComparison.OrdinalIgnoreCase))
+                {
+                    string themedShort = Path.Combine(themeDir, rel.Substring("shared/".Length).Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(themedShort))
+                        return (themedShort, File.ReadAllText(themedShort));
+                }
+            }
+
+            if (File.Exists(full))
+                return (full, File.ReadAllText(full));
+            return (null, null);
+        };
+    }
+
+    static List<UiTemplateBinding> DiscoverUiTemplates(string srcDir)
+    {
+        var list = new List<UiTemplateBinding>();
+        foreach (string csFile in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(srcDir, csFile).Replace('\\', '/');
+            if (DependencyGraph.IsReservedSubdir(rel))
+                continue;
+            string code = File.ReadAllText(csFile);
+            if (code.IndexOf("UiTemplate", StringComparison.Ordinal) < 0)
+                continue;
+
+            var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code, path: csFile);
+            var root = tree.GetRoot();
+            foreach (var cls in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>())
+            {
+                string rawPath = null;
+                foreach (var al in cls.AttributeLists)
+                {
+                    foreach (var attr in al.Attributes)
+                    {
+                        string name = attr.Name.ToString();
+                        int dot = name.LastIndexOf('.');
+                        if (dot >= 0) name = name.Substring(dot + 1);
+                        if (name != "UiTemplate" && name != "UiTemplateAttribute")
+                            continue;
+                        var arg = attr.ArgumentList?.Arguments.FirstOrDefault();
+                        if (arg?.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.LiteralExpressionSyntax lit)
+                            rawPath = lit.Token.ValueText;
+                    }
+                }
+                if (string.IsNullOrEmpty(rawPath))
+                    continue;
+
+                string ns = "";
+                var nsNode = cls.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax>().FirstOrDefault();
+                if (nsNode != null)
+                    ns = nsNode.Name.ToString();
+
+                string csDir = Path.GetDirectoryName(csFile) ?? srcDir;
+                string htmlFull = Path.GetFullPath(Path.Combine(csDir, rawPath.Replace('/', Path.DirectorySeparatorChar)));
+
+                list.Add(new UiTemplateBinding
+                {
+                    ClassName = cls.Identifier.Text,
+                    Namespace = ns,
+                    RawPath = rawPath,
+                    HtmlPath = htmlFull,
+                    HasCustomBase = cls.BaseList != null && cls.BaseList.Types.Count > 0,
+                });
+            }
+        }
+        return list;
+    }
+
     static void CompileBoardDialogs(
         string projectRoot,
+        string srcDir,
+        string themeDir,
         string genDir,
-        string tokensCss,
         ProjectConfig cfg,
         Dictionary<string, AssetInfo> assets,
         HashSet<string> knownLocKeys,
@@ -281,8 +388,11 @@ public static class BuildPipeline
         string boardUiDir = FindBoardUiDir(projectRoot);
         if (boardUiDir == null) return;
 
-        string gameThemePath = Path.Combine(projectRoot, "src", "shared", "dialogs.css");
-        string gameThemeCss = File.Exists(gameThemePath) ? File.ReadAllText(gameThemePath) : "";
+        var resolveFile = MakeFileResolver(srcDir, themeDir);
+        string tokensPath = Path.Combine(srcDir, "shared", "tokens.css");
+        var (_, tokensCss) = resolveFile(srcDir, "shared/tokens.css");
+        string gameDialogsPath = Path.Combine(srcDir, "shared", "dialogs.css");
+        string gameDialogsCss = File.Exists(gameDialogsPath) ? File.ReadAllText(gameDialogsPath) : null;
 
         var specs = new (string Name, string BaseType, string RegMethod)[]
         {
@@ -297,16 +407,22 @@ public static class BuildPipeline
             var (name, baseType, regMethod) = specs[i];
             string htmlFile = Path.Combine(boardUiDir, name + ".html");
             if (!File.Exists(htmlFile)) continue;
-            string cssFile = Path.Combine(boardUiDir, name + ".css");
-            string css = (File.Exists(cssFile) ? File.ReadAllText(cssFile) : "")
-                + (string.IsNullOrEmpty(gameThemeCss) ? "" : "\n" + gameThemeCss);
             string html = File.ReadAllText(htmlFile);
 
-            var uiRes = UiCompiler.Compile(name, "Digiplay.Board.UI", html, css, tokensCss, cfg, assets, knownLocKeys, "shared",
+            var uiRes = UiCompiler.Compile(
+                name, "Digiplay.Board.UI", html,
+                css: gameDialogsCss,
+                globalTokensCss: tokensCss,
+                config: cfg,
+                knownAssets: assets,
+                knownLocKeys: knownLocKeys,
+                sourceDirRel: "shared",
                 htmlSourcePath: releaseMode ? null : htmlFile,
-                cssSourcePath: (!releaseMode && File.Exists(gameThemePath)) ? gameThemePath : (File.Exists(cssFile) ? cssFile : null),
+                cssSourcePath: (!releaseMode && File.Exists(gameDialogsPath)) ? gameDialogsPath : null,
                 hasCustomBase: false,
-                baseClass: baseType);
+                baseClass: baseType,
+                resolveFile: resolveFile,
+                templateBasePath: htmlFile);
             File.WriteAllText(Path.Combine(genDir, name + ".ui.g.cs"), uiRes.GeneratedCode, new UTF8Encoding(false));
             report.CompiledUiViews++;
             regLines.AppendLine($"        Dialogs.{regMethod}(() => new global::Digiplay.Board.UI.{name}());");

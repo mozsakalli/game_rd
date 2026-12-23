@@ -53,6 +53,15 @@ public static class HtmlTemplate
                     continue;
                 }
 
+                // <!DOCTYPE html> veya benzeri bildirim
+                if (lt + 1 < n && html[lt + 1] == '!')
+                {
+                    int gt = html.IndexOf('>', lt + 2);
+                    if (gt < 0) break;
+                    i = gt + 1;
+                    continue;
+                }
+
                 // Kapanis tag'i </tag>
                 if (lt + 1 < n && html[lt + 1] == '/')
                 {
@@ -144,7 +153,24 @@ public static class HtmlTemplate
 
                 stack.Peek().Children.Add(el);
                 stack.Peek().Nodes.Add(el);
-                if (!selfClose && tag != "img" && tag != "br" && tag != "hr")
+                if (!selfClose && tag == "style")
+                {
+                    // Raw text: CSS icindeki '>' / '<' kombinatorleri HTML tag sanilmasin.
+                    int close = html.IndexOf("</style", p, StringComparison.OrdinalIgnoreCase);
+                    if (close < 0)
+                    {
+                        el.Text = html.Substring(p);
+                        i = n;
+                    }
+                    else
+                    {
+                        el.Text = html.Substring(p, close - p);
+                        int gt = html.IndexOf('>', close + 7);
+                        i = gt >= 0 ? gt + 1 : n;
+                    }
+                    continue;
+                }
+                if (!selfClose && tag != "img" && tag != "br" && tag != "hr" && tag != "link" && tag != "meta" && tag != "input")
                     stack.Push(el);
                 i = p;
             }

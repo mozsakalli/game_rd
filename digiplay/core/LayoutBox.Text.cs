@@ -176,6 +176,56 @@ public unsafe partial class LayoutBox
     internal int TextFontCount => _tbFontCount;
     internal int LinkCount => _linkCount;
 
+    // Yoga yaprak olcumu: metin veya dogal sprite icerigi var mi?
+    internal bool HasIntrinsicMeasure
+        => HasText || (sprite != null && sprite.LogicalWidth > 1);
+
+    // Verilen ic kisitlara gore (padding/border haric) dogal icerik boyutunu olcer.
+    // flex:1 / stretch ile genislik alan kutularda metin gercek genislige gore sarilir.
+    internal void MeasureIntrinsic(
+        float availW, FlexMeasureMode wMode,
+        float availH, FlexMeasureMode hMode,
+        out float outW, out float outH)
+    {
+        float w = 0f, h = 0f;
+
+        if (sprite != null && sprite.LogicalWidth > 1)
+        {
+            w = sprite.LogicalWidth;
+            h = sprite.LogicalHeight;
+        }
+
+        if (HasText)
+        {
+            float natW = 0f;
+            var cur = TextStart();
+            while (NextLine(ref cur, float.MaxValue, out var ln))
+                natW = MathF.Max(natW, ln.InkR - ln.InkL);
+
+            float tw = wMode switch
+            {
+                FlexMeasureMode.Exactly => availW,
+                FlexMeasureMode.AtMost => textWrap ? MathF.Min(natW, availW) : natW,
+                _ => natW,
+            };
+
+            float wrapW = textWrap && wMode != FlexMeasureMode.Undefined && !float.IsNaN(tw)
+                ? MathF.Max(1f, tw + 0.01f)
+                : float.MaxValue;
+
+            float th = 0f;
+            cur = TextStart();
+            while (NextLine(ref cur, wrapW, out var ln))
+                th += ln.H;
+
+            w = MathF.Max(w, tw);
+            h = MathF.Max(h, th);
+        }
+
+        outW = w;
+        outH = h;
+    }
+
     // --- olcum (PreferredW/H'den cagrilir; metin = icerik) ---
 
     struct Line
@@ -721,7 +771,7 @@ public unsafe partial class LayoutBox
         // (klip quad kirpmasi icerik uzayinda, shear world matrisinde).
         Mat4 twm = wm;
         if (textSkew != 0f)
-            Shear(ref twm, -textSkew, oy + _tbBlockH * 0.5f); // y-down: ust saga yatar
+            ApplyShear(ref twm, -textSkew, oy + _tbBlockH * 0.5f); // y-down: ust saga yatar
 
         // Font (sayfa) basina grup: materyal degisir; ayni sayfadaki gruplar RenderQueue'da merge olur.
         // Painter sirasi ayni layer'da submit sirasi: golge -> kontur -> dolgu.
@@ -806,12 +856,12 @@ public unsafe partial class LayoutBox
         if ((g.Flags & QfItalic) == 0)
             return ref twm;
         scratch = twm;
-        Shear(ref scratch, -RichText.ItalicSkew, oy + g.Base);
+        ApplyShear(ref scratch, -RichText.ItalicSkew, oy + g.Base);
         return ref scratch;
     }
 
     // x' = x + k*(y - cy): y kolonuna x kolonu karisir, cy sabit kalsin diye translation geri alinir.
-    static void Shear(ref Mat4 m, float k, float cy)
+    static void ApplyShear(ref Mat4 m, float k, float cy)
     {
         float mx = m.m[0], my = m.m[1], mz = m.m[2];
         m.m[4] += mx * k;

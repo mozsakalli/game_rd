@@ -5,6 +5,7 @@ namespace GinRummy.UI;
 
 // Gin Rummy Extra Lobby ekrani: tum oyuncu, envanter, lobi listesi (Definitions.Events("lobby")),
 // OnlineStats push ve aksiyonlar Digiplay.Board.LobbyScreenBase'ten gelir.
+[UiTemplate("./LobbyScreen.html")]
 public partial class LobbyScreen : LobbyScreenBase
 {
     public new const int GameId = 7;

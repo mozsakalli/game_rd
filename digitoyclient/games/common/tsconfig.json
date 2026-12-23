@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": [
+    "protocol/**/*.ts",
+    "core/**/*.ts",
+    "services/**/*.ts",
+    "ui/**/*.ts",
+    "ui/**/*.tsx"
+  ]
+}

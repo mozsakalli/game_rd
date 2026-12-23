@@ -155,6 +155,11 @@ public partial class LayoutBox
             sprite = st.sprite;
             spriteFit = st.spriteFit;
         }
+        if ((st.overrides & BoxLookFields.FillImage) != 0)
+        {
+            fillImage = st.fillImage;
+            fillImageMode = st.fillImageMode;
+        }
     }
 
     public BoxLook CaptureLook()
@@ -168,12 +173,27 @@ public partial class LayoutBox
         l.shadowOffset = shadowOffset;
         l.shadowBlur = shadowBlur;
         l.shadowGrow = shadowGrow;
+        l.shadowOuterOnly = shadowOuterOnly;
         l.innerShadowColor = innerShadowColor;
         l.innerShadowBlur = innerShadowBlur;
+        l.innerShadowOffset = innerShadowOffset;
         l.lightColor = lightColor;
         l.lightWidth = lightWidth;
         l.lightHeight = lightHeight;
+        l.lightHeightUnit = lightHeightUnit;
         l.lightOffset = lightOffset;
+        l.shineColor = shineColor;
+        l.shineEdge = shineEdge;
+        l.shineHeight = shineHeight;
+        l.shineEndAlpha = shineEndAlpha;
+        l.fillImageTint = fillImageTint;
+        l.fillImageSize = fillImageSize;
+        l.fillImagePosition = fillImagePosition;
+        l.fillImageOffset = fillImageOffset;
+        l.shear = shear;
+        l.taper = taper;
+        l.tail = tail;
+        l.tailSize = tailSize;
         l.textFill = textFill;
         l.textOutlineWidth = textOutlineWidth;
         l.textOutline = textOutline;
@@ -239,12 +259,27 @@ public partial class LayoutBox
         shadowOffset = l.shadowOffset;
         shadowBlur = l.shadowBlur;
         shadowGrow = l.shadowGrow;
+        shadowOuterOnly = l.shadowOuterOnly;
         innerShadowColor = l.innerShadowColor;
         innerShadowBlur = l.innerShadowBlur;
+        innerShadowOffset = l.innerShadowOffset;
         lightColor = l.lightColor;
         lightWidth = l.lightWidth;
         lightHeight = l.lightHeight;
+        lightHeightUnit = l.lightHeightUnit;
         lightOffset = l.lightOffset;
+        shineColor = l.shineColor;
+        shineEdge = l.shineEdge;
+        shineHeight = l.shineHeight;
+        shineEndAlpha = l.shineEndAlpha;
+        fillImageTint = l.fillImageTint;
+        fillImageSize = l.fillImageSize;
+        fillImagePosition = l.fillImagePosition;
+        fillImageOffset = l.fillImageOffset;
+        shear = l.shear;
+        taper = l.taper;
+        tail = l.tail;
+        tailSize = l.tailSize;
         textFill = l.textFill;
         textOutlineWidth = l.textOutlineWidth;
         textOutline = l.textOutline;

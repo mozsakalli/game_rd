@@ -1,0 +1,16 @@
+{
+  "name": "@digitoy/common",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./protocol": "./protocol/index.ts",
+    "./core": "./core/index.ts",
+    "./services": "./services/index.ts",
+    "./ui": "./ui/index.ts",
+    "./filters/*": "./filters/*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

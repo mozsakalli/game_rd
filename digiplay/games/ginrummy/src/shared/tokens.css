@@ -1,3 +1,14 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+}
+
 :root {
   --bg-center: #78009c;
   --bg-edge: #1c0129;
@@ -16,4 +27,147 @@
   --gold: #f5c542;
   --text-main: #ffffff;
   --text-muted: #d8c7eb;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+}
+
+/* --- Ortak etkilesim & duzen kisayollari --- */
+.tap {
+  transition: all 120ms ease-out;
+}
+.tap:active {
+  transform: scale(0.95);
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.icon {
+  background-size: contain;
+}
+
+.bg-cover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+}
+
+/* --- Ortak buton tema ailesi --- */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-md);
+  font-family: primary;
+  color: var(--text-main);
+  transition: all 120ms ease-out;
+}
+.btn:active {
+  transform: scale(0.95);
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn-green {
+  background: linear-gradient(#42e64b, #149e26);
+  border: 3px solid #9eff9e;
+  border-radius: var(--r-lg);
+  box-shadow: 0 10px 24px rgba(20, 180, 40, 0.45);
+}
+
+.btn-blue {
+  background: linear-gradient(#2663e0, #123c9e);
+  border: 2px solid #74a8ff;
+}
+
+.btn-blue-deep {
+  background: linear-gradient(#1f56d1, #0f3287);
+  border: 2px solid #74a8ff;
+}
+
+.btn-purple {
+  background: linear-gradient(#7c1de0, #4b0d96);
+  border: 2px solid #d48cff;
+  border-radius: 14px;
+}
+
+.btn-pink {
+  background: linear-gradient(#e0389c, #9c1568);
+  border: 2px solid #ff8ad0;
+}
+
+.btn-red {
+  background: linear-gradient(#ff4d2e, #c92014);
+  border: 2px solid #ff977a;
+}
+
+.btn-dark {
+  background: linear-gradient(rgba(16, 10, 28, 0.88), rgba(26, 16, 44, 0.92));
+  border: 2px solid #59f08a;
+  border-radius: 14px;
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--r-sm);
+  font-family: bold;
+}
+
+.btn-circle {
+  background: rgba(24, 6, 46, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 24px;
+}
+
+/* --- Ortak bildirim rozeti --- */
+.badge {
+  position: absolute;
+  right: -6px;
+  top: -6px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(#ff3b4f, #bd1022);
+  border: 2px solid #ffffff;
+  border-radius: 12px;
+}
+
+.badge-txt {
+  font-family: bold;
+  font-size: 12px;
+  color: #ffffff;
+  text-align: center;
+}
+
+/* --- Tipografi rolleri --- */
+.t-title {
+  font-family: primary;
+  color: var(--text-main);
+}
+
+.t-gold {
+  font-family: primary;
+  color: #ffd659;
+}
+
+.t-muted {
+  font-family: regular;
+  color: rgba(255, 255, 255, 0.8);
 }

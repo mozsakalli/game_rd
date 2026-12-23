@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CodecGen</AssemblyName>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <DigitoyCommonDll Condition="'$(DigitoyCommonDll)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\..\core.upm\Runtime\Plugins\Digitoy.Common.dll</DigitoyCommonDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Digitoy.Common">
+      <HintPath>$(DigitoyCommonDll)</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

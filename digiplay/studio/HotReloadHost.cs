@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
 using Digiplay;
+using Digiplay.Board;
 using Digiplay.Build;
 
 namespace Digiplay.Studio;
@@ -19,12 +20,15 @@ sealed class GameLoadContext : AssemblyLoadContext
 public sealed class HotReloadHost : IDisposable
 {
     readonly string _projectRoot;
+    readonly string _sharedAssetsDir;
     readonly Stage _stage;
     readonly AssetDatabase _assets;
 
     GameLoadContext _alc;
     FileSystemWatcher _watcher;
+    FileSystemWatcher _sharedFxWatcher;
     volatile bool _dirty;
+    volatile bool _fxDirty;
     long _lastChangeTicks;
 
     public string ProjectRoot => _projectRoot;
@@ -47,8 +51,8 @@ public sealed class HotReloadHost : IDisposable
         ProjectName = cfg.Name;
         AppInfo.Set(cfg.Name, cfg.Version, cfg.BuildNumber, cfg.BundleId, cfg.GameId);
         string srcDir = Path.Combine(_projectRoot, "src");
-        string sharedAssetsDir = BuildPipeline.FindBoardAssetsDir(_projectRoot);
-        _assets = new AssetDatabase(new LooseFileSource(srcDir, sharedAssetsDir));
+        _sharedAssetsDir = BuildPipeline.FindBoardAssetsDir(_projectRoot);
+        _assets = new AssetDatabase(new LooseFileSource(srcDir, _sharedAssetsDir));
         AssetCodec.Install(_assets);
     }
 
@@ -77,6 +81,26 @@ public sealed class HotReloadHost : IDisposable
         _watcher.Renamed += OnFsEvent;
         _watcher.Deleted += OnFsEvent;
         _watcher.EnableRaisingEvents = true;
+
+        // Ortak board/assets/*.fx degisikliklerini izle: sahneyi sifirlamadan canli shader yenile.
+        if (!string.IsNullOrEmpty(_sharedAssetsDir) && Directory.Exists(_sharedAssetsDir))
+        {
+            _sharedFxWatcher = new FileSystemWatcher(_sharedAssetsDir, "*.fx")
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.CreationTime
+            };
+            _sharedFxWatcher.Changed += OnSharedFxEvent;
+            _sharedFxWatcher.Created += OnSharedFxEvent;
+            _sharedFxWatcher.Renamed += OnSharedFxEvent;
+            _sharedFxWatcher.EnableRaisingEvents = true;
+        }
+    }
+
+    void OnSharedFxEvent(object sender, FileSystemEventArgs e)
+    {
+        _lastChangeTicks = Environment.TickCount64;
+        _fxDirty = true;
     }
 
     void OnFsEvent(object sender, FileSystemEventArgs e)
@@ -88,6 +112,12 @@ public sealed class HotReloadHost : IDisposable
             || rel.StartsWith("obj/", StringComparison.OrdinalIgnoreCase))
             return;
         string ext = Path.GetExtension(rel).ToLowerInvariant();
+        if (ext == ".fx")
+        {
+            _lastChangeTicks = Environment.TickCount64;
+            _fxDirty = true;
+            return;
+        }
         if (ext is ".html" or ".css" or ".cs" or ".json" or ".csv" or ".png" or ".jpg" or ".svg" or ".ttf" or ".otf")
         {
             _lastChangeTicks = Environment.TickCount64;
@@ -97,13 +127,132 @@ public sealed class HotReloadHost : IDisposable
 
     public void Poll()
     {
-        if (!_dirty) return;
+        if (!_dirty && !_fxDirty) return;
         if (Environment.TickCount64 - _lastChangeTicks < 150) return;
-        _dirty = false;
-        CompileAndLoad();
+        if (_fxDirty)
+        {
+            _fxDirty = false;
+            int n = _assets.ReloadEffects();
+            if (n > 0) Log.Info("hotreload", $"Reloaded {n} .fx effect(s) live");
+        }
+        if (_dirty)
+        {
+            _dirty = false;
+            CompileAndLoad();
+        }
     }
 
-    public bool CompileAndLoad()
+    // Reload sirasinda korunacak Host-ALC oturum durumu (eski oyun ALC'sine HIC referans tutmaz -> leak yok).
+    readonly struct HotState
+    {
+        public readonly string SceneTypeName;
+        public readonly BoardClient Client;
+        public readonly Dictionary<string, Vec2> ScrollOffsets;
+
+        public HotState(string sceneTypeName, BoardClient client, Dictionary<string, Vec2> scrollOffsets)
+        {
+            SceneTypeName = sceneTypeName;
+            Client = client;
+            ScrollOffsets = scrollOffsets;
+        }
+    }
+
+    HotState CaptureHotState()
+    {
+        var cur = _stage.CurrentScene;
+        if (cur == null) return default;
+        string typeName = cur.GetType().FullName;
+        var client = ExtractBoardClient(cur);
+        var scrolls = new Dictionary<string, Vec2>(StringComparer.Ordinal);
+        CollectScrollOffsets(cur, scrolls);
+        return new HotState(typeName, client, scrolls);
+    }
+
+    static BoardClient ExtractBoardClient(Node node)
+    {
+        if (node == null) return null;
+        if (node is LobbyScreenBase lb && lb.Client != null) return lb.Client;
+        if (node is LoginScreenBase lg && lg.Client != null) return lg.Client;
+        var t = node.GetType();
+        var prop = t.GetProperty("Client", BindingFlags.Public | BindingFlags.Instance);
+        if (prop != null && typeof(BoardClient).IsAssignableFrom(prop.PropertyType))
+        {
+            if (prop.GetValue(node) is BoardClient bc) return bc;
+        }
+        var fld = t.GetField("Client", BindingFlags.Public | BindingFlags.Instance);
+        if (fld != null && typeof(BoardClient).IsAssignableFrom(fld.FieldType))
+        {
+            if (fld.GetValue(node) is BoardClient bc) return bc;
+        }
+        for (int i = 0; i < node.ChildCount; i++)
+        {
+            var found = ExtractBoardClient(node.ChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    static void CollectScrollOffsets(Node node, Dictionary<string, Vec2> dst)
+    {
+        if (node is ScrollBox sb && !string.IsNullOrEmpty(sb.Name))
+            dst[sb.Name] = sb.ScrollOffset;
+        for (int i = 0; i < node.ChildCount; i++)
+            CollectScrollOffsets(node.ChildAt(i), dst);
+    }
+
+    static void RestoreScrollOffsets(Node node, Dictionary<string, Vec2> src)
+    {
+        if (src == null || src.Count == 0 || node == null) return;
+        if (node is ScrollBox sb && !string.IsNullOrEmpty(sb.Name) && src.TryGetValue(sb.Name, out var off))
+            sb.ScrollOffset = off;
+        for (int i = 0; i < node.ChildCount; i++)
+            RestoreScrollOffsets(node.ChildAt(i), src);
+    }
+
+    bool TryRestoreHotState(Assembly asm, in HotState state)
+    {
+        if (string.IsNullOrEmpty(state.SceneTypeName))
+            return false;
+        var sceneType = asm.GetType(state.SceneTypeName);
+        if (sceneType == null || sceneType.IsAbstract || !typeof(Node).IsAssignableFrom(sceneType))
+            return false;
+
+        // Yeni ALC'nin BoardDialogs fabrikalarini kaydet (eski ALC delegesi kalmasin).
+        var bdType = asm.GetType("BoardDialogs");
+        if (bdType == null)
+        {
+            foreach (var t in asm.GetTypes())
+                if (t.Name == "BoardDialogs" && t.IsAbstract && t.IsSealed) { bdType = t; break; }
+        }
+        bdType?.GetMethod("Register", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null)?.Invoke(null, null);
+        Dialogs.Bind(_stage);
+
+        Node nextScene = null;
+        if (state.Client != null)
+        {
+            var ctorClient = sceneType.GetConstructor(new[] { typeof(BoardClient) });
+            if (ctorClient != null)
+                nextScene = (Node)ctorClient.Invoke(new object[] { state.Client });
+        }
+        if (nextScene == null)
+        {
+            var ctorEmpty = sceneType.GetConstructor(Type.EmptyTypes);
+            if (ctorEmpty == null) return false;
+            nextScene = (Node)ctorEmpty.Invoke(null);
+            if (state.Client != null)
+            {
+                var prop = sceneType.GetProperty("Client", BindingFlags.Public | BindingFlags.Instance);
+                if (prop != null && prop.CanWrite && typeof(BoardClient).IsAssignableFrom(prop.PropertyType))
+                    prop.SetValue(nextScene, state.Client);
+            }
+        }
+
+        _stage.Goto(nextScene);
+        RestoreScrollOffsets(nextScene, state.ScrollOffsets);
+        return true;
+    }
+
+    public bool CompileAndLoad(bool preserveState = true)
     {
         var result = GameCompiler.Compile(_projectRoot, themeOverride: ThemeOverride);
         LastElapsedMs = result.ElapsedMs;
@@ -118,6 +267,7 @@ public sealed class HotReloadHost : IDisposable
 
         LoadProjectFonts();
         LoadProjectLocales();
+        _assets.ReloadEffects();
         UiView.DefaultAssets = _assets;
 
         var nextAlc = new GameLoadContext();
@@ -137,16 +287,22 @@ public sealed class HotReloadHost : IDisposable
             }
             EntryTypeFullName = entryFullName;
 
+            // Unload oncesi aktif ekran tipi + Host-ALC BoardClient oturumunu yakala (eski ALC referansi yok).
+            HotState prevState = preserveState && ReloadCount > 0 ? CaptureHotState() : default;
+
             _stage.Goto(null);
             _stage.Root.RemoveAllChildren();
             var oldAlc = _alc;
             _alc = nextAlc;
             oldAlc?.Unload();
 
-            entry.Start(_stage, _assets);
+            bool restored = preserveState && TryRestoreHotState(asm, in prevState);
+            if (!restored)
+                entry.Start(_stage, _assets);
+
             ReloadCount++;
             LastError = null;
-            Log.Info("hotreload", $"Reloaded '{ProjectName}' #{ReloadCount} in {result.ElapsedMs}ms");
+            Log.Info("hotreload", $"Reloaded '{ProjectName}' #{ReloadCount} in {result.ElapsedMs}ms" + (restored ? $" (restored {prevState.SceneTypeName})" : ""));
             Reloaded?.Invoke(true);
             return true;
         }
@@ -224,6 +380,12 @@ public sealed class HotReloadHost : IDisposable
             _watcher.EnableRaisingEvents = false;
             _watcher.Dispose();
             _watcher = null;
+        }
+        if (_sharedFxWatcher != null)
+        {
+            _sharedFxWatcher.EnableRaisingEvents = false;
+            _sharedFxWatcher.Dispose();
+            _sharedFxWatcher = null;
         }
         _stage.Goto(null);
         _alc?.Unload();

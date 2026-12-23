@@ -52,6 +52,16 @@ public sealed class KeyframeClip
     }
 }
 
+// Standart CSS animation-fill-mode (varsayilan None).
+[Flags]
+public enum AnimFillMode : byte
+{
+    None = 0,
+    Forwards = 1,
+    Backwards = 2,
+    Both = Forwards | Backwards,
+}
+
 // Dugum uzerinde calisan tekil keyframe animasyon durumu (Node._anim).
 // DevHost slow-mo / pause icin global TimeScale ve Paused destekler.
 public sealed class KeyframePlayer
@@ -65,17 +75,20 @@ public sealed class KeyframePlayer
     public Ease Ease = Ease.OutCubic;
     public bool Loop;
     public bool Alternate;
+    public AnimFillMode FillMode = AnimFillMode.None;
 
     float _elapsed;
     bool _playing;
     bool _primed;
+    bool _baseCaptured;
+    float _baseAlpha = 1f, _baseScaleX = 1f, _baseScaleY = 1f, _baseRot;
     bool _basePosCaptured;
     Vec2 _basePos;
 
     public bool IsPlaying => _playing;
     public float NormalizedTime => Duration > 0f ? Math.Clamp((_elapsed - Delay) / Duration, 0f, 1f) : 1f;
 
-    public void Play(KeyframeClip clip, float duration, Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f)
+    public void Play(KeyframeClip clip, float duration, Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f, AnimFillMode fillMode = AnimFillMode.None)
     {
         Clip = clip;
         Duration = duration > 0f ? duration : 0.001f;
@@ -83,8 +96,11 @@ public sealed class KeyframePlayer
         Ease = ease;
         Loop = loop;
         Alternate = alternate;
+        FillMode = fillMode;
         _elapsed = 0f;
         _primed = false;
+        _baseCaptured = false;
+        _basePosCaptured = false;
         _playing = clip != null && clip.Stops.Length > 0;
     }
 
@@ -97,10 +113,33 @@ public sealed class KeyframePlayer
         _playing = true;
     }
 
+    void CaptureBase(Node target)
+    {
+        if (_baseCaptured) return;
+        _baseCaptured = true;
+        _baseAlpha = target.Alpha;
+        _baseScaleX = target.ScaleX;
+        _baseScaleY = target.ScaleY;
+        _baseRot = target.Rotation;
+    }
+
+    void RestoreBase(Node target)
+    {
+        if (!_baseCaptured) return;
+        KeyframeMask all = KeyframeMask.None;
+        for (int i = 0; i < Clip.Stops.Length; i++)
+            all |= Clip.Stops[i].Mask;
+        if ((all & KeyframeMask.Opacity) != 0) target.Alpha = _baseAlpha;
+        if ((all & KeyframeMask.Scale) != 0) { target.ScaleX = _baseScaleX; target.ScaleY = _baseScaleY; }
+        if ((all & KeyframeMask.Rotation) != 0) target.Rotation = _baseRot;
+        if ((all & KeyframeMask.Translate) != 0 && _basePosCaptured) { target.X = _basePos.x; target.Y = _basePos.y; }
+    }
+
     public void Step(Node target, float dt)
     {
         if (!_playing || Clip == null || Clip.Stops.Length == 0 || target == null || target._destroyed)
             return;
+        CaptureBase(target);
         if (!Paused && dt > 0f)
         {
             if (!_primed)
@@ -117,7 +156,14 @@ public sealed class KeyframePlayer
         }
 
         float activeElapsed = _elapsed - Delay;
-        if (activeElapsed <= 0f)
+        if (activeElapsed < 0f)
+        {
+            // CSS animation-fill-mode: yalniz backwards/both iken delay sirasinda 0% uygulanir.
+            if ((FillMode & AnimFillMode.Backwards) != 0)
+                Apply(target, Clip.Stops, 0f, Ease);
+            return;
+        }
+        if (activeElapsed == 0f)
         {
             Apply(target, Clip.Stops, 0f, Ease);
             return;
@@ -142,8 +188,12 @@ public sealed class KeyframePlayer
         {
             if (cycle >= 1f)
             {
-                t = 1f;
                 _playing = false;
+                if ((FillMode & AnimFillMode.Forwards) != 0)
+                    Apply(target, Clip.Stops, 1f, Ease);
+                else
+                    RestoreBase(target);
+                return;
             }
             else
             {

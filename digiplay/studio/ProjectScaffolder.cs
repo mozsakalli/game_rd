@@ -59,6 +59,8 @@ public static class ProjectScaffolder
             "}\n", utf8);
 
         File.WriteAllText(Path.Combine(targetDir, "src", "features", "home", "HomeScreen.html"),
+            "<link rel=\"stylesheet\" href=\"../../shared/tokens.css\" />\n" +
+            "<link rel=\"stylesheet\" href=\"./HomeScreen.css\" />\n" +
             "<div id=\"root\" class=\"home\">\n" +
             $"  <span id=\"title\" class=\"title\">{safeName} ({{Clicks}})</span>\n" +
             "  <button id=\"playBtn\" class=\"btn\" data-loc=\"home.play\" onclick=\"OnPlay\">PLAY</button>\n" +
@@ -74,6 +76,7 @@ public static class ProjectScaffolder
         File.WriteAllText(Path.Combine(targetDir, "src", "features", "home", "HomeScreen.cs"),
             "using Digiplay;\n\n" +
             $"namespace {safeName}.UI;\n\n" +
+            "[UiTemplate(\"./HomeScreen.html\")]\n" +
             "public partial class HomeScreen\n{\n" +
             "    public int Clicks;\n" +
             "    void OnPlay() => Clicks++;\n" +

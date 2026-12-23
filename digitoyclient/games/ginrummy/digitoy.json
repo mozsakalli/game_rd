@@ -1,0 +1,11 @@
+{
+    "name": "GinRummy Extra",
+    "id": "com.bro3.ginrummy",
+    "version": "4.0.0",
+    "versionCode": 40000,
+    "entry": "index.html",
+    "window": {
+        "width": 1280,
+        "height": 720
+    }
+}

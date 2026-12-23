@@ -67,11 +67,26 @@ public struct BoxLook
     public Color shadowColor;
     public Vec2 shadowOffset;
     public float shadowBlur, shadowGrow;
+    public bool shadowOuterOnly;
     public Color innerShadowColor;
     public float innerShadowBlur;
+    public Vec2 innerShadowOffset;
     public Color lightColor;
     public float lightWidth, lightHeight;
+    public LightHeightUnit lightHeightUnit;
     public Vec2 lightOffset;
+    public Color shineColor;
+    public ShineEdge shineEdge;
+    public float shineHeight;
+    public float shineEndAlpha;
+    public Color fillImageTint;
+    public Vec2 fillImageSize;
+    public Vec2 fillImagePosition;
+    public Vec2 fillImageOffset;
+    public float shear;
+    public Vec2 taper;
+    public TailCorner tail;
+    public float tailSize;
     public Gradient textFill;
     public float textOutlineWidth;
     public Gradient textOutline;
@@ -100,12 +115,27 @@ public struct BoxLook
         r.shadowOffset = LerpV2(a.shadowOffset, b.shadowOffset, t);
         r.shadowBlur = L(a.shadowBlur, b.shadowBlur, t);
         r.shadowGrow = L(a.shadowGrow, b.shadowGrow, t);
+        r.shadowOuterOnly = t < 0.5f ? a.shadowOuterOnly : b.shadowOuterOnly;
         r.innerShadowColor = LerpC(a.innerShadowColor, b.innerShadowColor, t);
         r.innerShadowBlur = L(a.innerShadowBlur, b.innerShadowBlur, t);
+        r.innerShadowOffset = LerpV2(a.innerShadowOffset, b.innerShadowOffset, t);
         r.lightColor = LerpC(a.lightColor, b.lightColor, t);
         r.lightWidth = L(a.lightWidth, b.lightWidth, t);
         r.lightHeight = L(a.lightHeight, b.lightHeight, t);
+        r.lightHeightUnit = t < 0.5f ? a.lightHeightUnit : b.lightHeightUnit;
         r.lightOffset = LerpV2(a.lightOffset, b.lightOffset, t);
+        r.shineColor = LerpC(a.shineColor, b.shineColor, t);
+        r.shineEdge = t < 0.5f ? a.shineEdge : b.shineEdge;
+        r.shineHeight = L(a.shineHeight, b.shineHeight, t);
+        r.shineEndAlpha = L(a.shineEndAlpha, b.shineEndAlpha, t);
+        r.fillImageTint = LerpC(a.fillImageTint, b.fillImageTint, t);
+        r.fillImageSize = LerpV2(a.fillImageSize, b.fillImageSize, t);
+        r.fillImagePosition = LerpV2(a.fillImagePosition, b.fillImagePosition, t);
+        r.fillImageOffset = LerpV2(a.fillImageOffset, b.fillImageOffset, t);
+        r.shear = L(a.shear, b.shear, t);
+        r.taper = LerpV2(a.taper, b.taper, t);
+        r.tail = t < 0.5f ? a.tail : b.tail;
+        r.tailSize = L(a.tailSize, b.tailSize, t);
         r.textFill = LerpG(a.textFill, b.textFill, t);
         r.textOutlineWidth = L(a.textOutlineWidth, b.textOutlineWidth, t);
         r.textOutline = LerpG(a.textOutline, b.textOutline, t);
@@ -161,6 +191,9 @@ public enum BoxLookFields
     Transform = 1 << 10,    // scale + rotation
     Sprite = 1 << 11,       // sprite + spriteFit (adim)
     Opacity = 1 << 12,      // Node.Alpha (0..1)
+    Shine = 1 << 13,        // shineColor/Edge/Height/EndAlpha
+    FillImage = 1 << 14,    // fillImage + fillImageMode (adim) + fillImageTint/Size/Position/Offset
+    Shape = 1 << 15,        // shear + taper + tail + tailSize
 }
 
 // Bir durumun gorunumu: isimli key + lerp'lenen BoxLook + adim alanlari (sprite/fit). Varyantta `overrides`
@@ -174,6 +207,8 @@ public struct BoxStyleState
     public BoxLook look;
     public Sprite sprite;
     public SpriteFit spriteFit;
+    public Sprite fillImage;
+    public ImageFillMode fillImageMode;
 }
 
 // Paylasilan kutu stili ([Asset] -> .asset dosyasi, LayoutBox.style referansi). Bir kez yaz, N kutu
@@ -243,6 +278,8 @@ public sealed class BoxStyle
         r.key = null;
         if ((r.overrides & BoxLookFields.Opacity) == 0)
             r.look.opacity = 1f;
+        if ((r.overrides & BoxLookFields.FillImage) == 0 && r.look.fillImageTint.a == 0)
+            r.look.fillImageTint = Color.White;
         if (states.Count > 0)
         {
             EnsureIndex();
@@ -274,11 +311,22 @@ public sealed class BoxStyle
         if ((m & BoxLookFields.BorderFill) != 0) L.borderFill = V.borderFill;
         if ((m & BoxLookFields.Radius) != 0) L.radius = V.radius;
         if ((m & BoxLookFields.Shadow) != 0)
-        { L.shadowColor = V.shadowColor; L.shadowOffset = V.shadowOffset; L.shadowBlur = V.shadowBlur; L.shadowGrow = V.shadowGrow; }
+        { L.shadowColor = V.shadowColor; L.shadowOffset = V.shadowOffset; L.shadowBlur = V.shadowBlur; L.shadowGrow = V.shadowGrow; L.shadowOuterOnly = V.shadowOuterOnly; }
         if ((m & BoxLookFields.InnerShadow) != 0)
-        { L.innerShadowColor = V.innerShadowColor; L.innerShadowBlur = V.innerShadowBlur; }
+        { L.innerShadowColor = V.innerShadowColor; L.innerShadowBlur = V.innerShadowBlur; L.innerShadowOffset = V.innerShadowOffset; }
         if ((m & BoxLookFields.Light) != 0)
-        { L.lightColor = V.lightColor; L.lightWidth = V.lightWidth; L.lightHeight = V.lightHeight; L.lightOffset = V.lightOffset; }
+        { L.lightColor = V.lightColor; L.lightWidth = V.lightWidth; L.lightHeight = V.lightHeight; L.lightHeightUnit = V.lightHeightUnit; L.lightOffset = V.lightOffset; }
+        if ((m & BoxLookFields.Shine) != 0)
+        { L.shineColor = V.shineColor; L.shineEdge = V.shineEdge; L.shineHeight = V.shineHeight; L.shineEndAlpha = V.shineEndAlpha; }
+        if ((m & BoxLookFields.FillImage) != 0)
+        {
+            L.fillImageTint = V.fillImageTint; L.fillImageSize = V.fillImageSize;
+            L.fillImagePosition = V.fillImagePosition; L.fillImageOffset = V.fillImageOffset;
+            r.fillImage = v.fillImage; r.fillImageMode = v.fillImageMode;
+            r.overrides |= BoxLookFields.FillImage;
+        }
+        if ((m & BoxLookFields.Shape) != 0)
+        { L.shear = V.shear; L.taper = V.taper; L.tail = V.tail; L.tailSize = V.tailSize; }
         if ((m & BoxLookFields.TextFill) != 0) L.textFill = V.textFill;
         if ((m & BoxLookFields.TextOutline) != 0) { L.textOutlineWidth = V.textOutlineWidth; L.textOutline = V.textOutline; }
         if ((m & BoxLookFields.TextShadow) != 0)

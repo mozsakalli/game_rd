@@ -1,0 +1,19 @@
+@font-face {
+    font-family: 'bold';
+    src: url('./Digitoy-Bold.ttf');
+}
+
+@font-face {
+    font-family: 'light';
+    src: url('./Digitoy-Light.ttf');
+}
+
+@font-face {
+    font-family: 'primary';
+    src: url('./Digitoy-Primary.ttf');
+}
+
+@font-face {
+    font-family: 'regular';
+    src: url('./Digitoy-Regular.ttf');
+}

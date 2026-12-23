@@ -1,0 +1,431 @@
+/* Tum Digitoy oyunlarinin ortak temel stilleri.
+ * Oyunlar kendi style.css dosyalarinda :root degiskenlerini veya secicileri ezebilir. */
+
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --surface-hi: #334155;
+  --accent: #f59e0b;
+  --accent-text: #0f172a;
+  --danger: #ef4444;
+  --danger-text: #ffffff;
+  --text: #f8fafc;
+  --text-muted: #94a3b8;
+  --border: rgba(255, 255, 255, 0.12);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --font-regular: regular;
+  --font-bold: bold;
+  --font-size: 24px;
+  --gap: 20px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
+div {
+  display: flex;
+  flex-direction: column;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-regular);
+  font-size: var(--font-size);
+}
+
+/* Basliklar ve metin (1280x720 tasarim uzayi -> mobilde 0.5x olcekle ideal 12-28dp) */
+h1 {
+  font-family: var(--font-bold);
+  font-size: 56px;
+  color: var(--text);
+}
+
+h2 {
+  font-family: var(--font-bold);
+  font-size: 34px;
+  color: var(--text);
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 22px;
+}
+
+/* Butonlar */
+button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 40px;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-bold);
+  font-size: 26px;
+  transition: transform 0.1s ease-out;
+}
+
+button:hover {
+  transform: scale(1.02);
+}
+
+button:active {
+  transform: scale(0.95) translateY(1px);
+  opacity: 0.9;
+}
+
+button:disabled {
+  opacity: 0.45;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button.secondary {
+  background: var(--surface-hi);
+  color: var(--text);
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+button.danger {
+  background: var(--danger);
+  color: var(--danger-text);
+}
+
+button.sm {
+  padding: 12px 24px;
+  border-radius: var(--radius-sm);
+  font-size: 20px;
+}
+
+button.lg {
+  padding: 22px 52px;
+  font-size: 32px;
+}
+
+/* Form */
+input {
+  padding: 14px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-family: var(--font-regular);
+  font-size: var(--font-size);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Evrensel yerlesim ve kaplar */
+.screen {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  gap: var(--gap);
+  isolation: isolate;
+}
+
+.row {
+  display: flex;
+  flex-direction: row;
+  gap: var(--gap);
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.center {
+  align-items: center;
+  justify-content: center;
+}
+
+.panel {
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  padding: 28px;
+  isolation: isolate;
+}
+
+.modal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 1000;
+}
+
+.fps-counter {
+  position: absolute;
+  bottom: 84px;
+  right: 16px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.72);
+  color: #4ade80;
+  font-family: var(--font-bold);
+  font-size: 22px;
+  cursor: pointer;
+  z-index: 9999;
+}
+
+.prof-panel {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  right: 24px;
+  height: 540px;
+  padding: 16px;
+  gap: 10px;
+  border-radius: var(--radius);
+  background: rgba(8, 12, 24, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  overflow: hidden;
+  z-index: 9998;
+}
+
+.prof-head {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.prof-title {
+  font-family: var(--font-bold);
+  font-size: 22px;
+  color: #4ade80;
+}
+
+.prof-actions {
+  gap: 10px;
+}
+
+.prof-metrics {
+  font-family: var(--font-regular);
+  font-size: 16px;
+  color: #e2e8f0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(30, 41, 59, 0.85);
+}
+
+.prof-list {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 4px;
+}
+
+.prof-row {
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.75);
+  font-size: 15px;
+}
+
+.prof-b-idx {
+  font-family: var(--font-bold);
+  color: #f8fafc;
+  min-width: 90px;
+}
+
+.prof-b-reason {
+  font-family: var(--font-bold);
+  color: #fbbf24;
+  min-width: 110px;
+}
+
+.prof-b-label {
+  color: #cbd5e1;
+  flex: 1;
+}
+
+/* Ortak HUD atomlari & dialog yapisi */
+.currency-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 16px 0 10px;
+  background: rgba(14, 4, 28, 0.85);
+  border: 2px solid var(--border);
+  border-radius: 24px;
+}
+
+.pill-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.pill-add {
+  width: 26px;
+  height: 26px;
+}
+
+.pill-amount {
+  font-family: var(--font-bold);
+  font-size: 22px;
+  color: var(--text);
+}
+
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 13px;
+  background: var(--danger);
+  color: var(--danger-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-bold);
+  font-size: 14px;
+}
+
+.dialog-box {
+  width: 760px;
+  height: 580px;
+  max-height: 600px;
+  overflow: hidden;
+  gap: 16px;
+}
+
+.dialog-sm {
+  width: 560px;
+  height: auto;
+}
+
+.dialog-header {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.dialog-tabs {
+  gap: 10px;
+  width: 100%;
+}
+
+.dialog-meta {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.dialog-list {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 6px;
+}
+
+.dialog-row {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--border);
+}
+
+.dialog-row.me {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid var(--accent);
+}
+
+.dialog-row-left {
+  align-items: center;
+  gap: 14px;
+}
+
+.dialog-rank {
+  font-family: var(--font-bold);
+  color: var(--accent);
+  min-width: 56px;
+}
+
+.dialog-score {
+  font-family: var(--font-bold);
+  color: var(--text);
+}
+
+.dialog-footer {
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding-top: 8px;
+}
+
+/* Ortak CSS Shine efekti (Web + digitoyclient birebir ayni) */
+.shine-host {
+  overflow: hidden;
+}
+
+.shine-bar {
+  position: absolute;
+  top: -40%;
+  left: -65%;
+  width: 45%;
+  height: 180%;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.55) 50%, rgba(255, 255, 255, 0) 100%);
+  animation: shineSweep 7.2s ease-in-out infinite;
+}
+
+@keyframes shineSweep {
+  0% {
+    transform: translateX(0px) rotate(25deg);
+  }
+
+  35% {
+    transform: translateX(480px) rotate(25deg);
+  }
+
+  100% {
+    transform: translateX(480px) rotate(25deg);
+  }
+}

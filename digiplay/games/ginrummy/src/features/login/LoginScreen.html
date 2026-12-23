@@ -1,3 +1,5 @@
+<link rel="stylesheet" href="../../shared/tokens.css" />
+<link rel="stylesheet" href="./LoginScreen.css" />
 <div id="root">
   <img src="../../shared/sprites/UI_Bg_glow.png"
     style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0.25; background-size: contain;" />
@@ -5,26 +7,26 @@
   <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;">
     <div style="width: 100%; height: 320px; display: flex; align-items: center; justify-content: center;">
       <div class="logo-container">
-        <div id="FxLayer" style="position: absolute; width: 1px; height: 1px; animation: fxIn 280ms ease-out 280ms;">
+        <div id="FxLayer" style="position: absolute; width: 1px; height: 1px; animation: fxIn 280ms ease-out 280ms both;">
         </div>
 
-        <div style="position: absolute; animation: burstOut 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 360ms;">
+        <div style="position: absolute; animation: burstOut 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 360ms both;">
           <img src="./sprites/LoginLogoParticleSpades.png" style="left: -18px; top: -265px;" />
           <img src="./sprites/LoginLogoParticleHearts.png" style="left: -399px; top: -77px;" />
           <img src="./sprites/LoginLogoParticleClubs.png" style="left: 407px; top: 24px;" />
           <img src="./sprites/LoginLogoParticleDiamonds.png" style="left: 48px; top: 294px;" />
         </div>
 
-        <div style="position: absolute; animation: burstOut 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 290ms;">
+        <div style="position: absolute; animation: burstOut 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 290ms both;">
           <img src="./sprites/LoginLogoParticleCard_4.png" style="left: -241px; top: -179px;" />
           <img src="./sprites/LoginLogoParticleCard_2.png" style="left: 276px; top: -173px;" />
           <img src="./sprites/LoginLogoParticleCard_1.png" style="left: -265px; top: 185px;" />
           <img src="./sprites/LoginLogoParticleCard_3.png" style="left: 295px; top: 231px;" />
         </div>
 
-        <div style="position: absolute; animation: logoSlam 340ms ease-out;">
+        <div style="position: absolute; animation: logoSlam 340ms ease-out both;">
           <img src="./sprites/LoginLogoBase.png" style="left: 0px; top: 52px;" />
-          <img src="./sprites/LoginLogoNeon.png" style="left: 0px; animation: neonFlicker 720ms linear 360ms;" />
+          <img src="./sprites/LoginLogoNeon.png" style="left: 0px; animation: neonFlicker 720ms linear 360ms both;" />
           <img src="./sprites/LoginLogoRummy.png" style="left: 0px; top: 12px;" />
           <img src="./sprites/LoginLogoGin.png" style="left: 0px; top: -147px;" />
           <img src="./sprites/LoginLogoExtra.png" style="left: 0px; top: 119px;" />
@@ -36,16 +38,16 @@
       <div hidden="{!ShowProgress}"
         style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 0;">
         <div
-          style="width: 380px; height: 22px; padding: 4px; background: rgba(16, 0, 32, 0.78); border: 2px solid rgba(255, 255, 255, 0.35); border-radius: 11px; overflow: hidden;">
+          style="width: 380px; height: 26px; padding: 4px; background: rgba(16, 0, 32, 0.78); border: 2px solid rgba(255, 255, 255, 0.35); border-radius: 13px; overflow: hidden;">
           <div id="BarFill"
-            style="width: 36px; height: 14px; background: linear-gradient(to right, #1152c7, #2b82ff); border-radius: 7px;">
+            style="width: 36px; height: 100%; background: linear-gradient(to right, #1152c7, #2b82ff); border-radius: 7px;">
           </div>
         </div>
         <span class="muted-text">{StatusText}</span>
       </div>
 
       <div hidden="{!ShowForm}"
-        style="display: flex; flex-direction: column; align-items: center; gap: 14px; animation: formIn 360ms ease-out 480ms;">
+        style="display: flex; flex-direction: column; align-items: center; gap: 14px; animation: formIn 360ms ease-out 480ms both;">
         <div style="display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 18px;">
           <button class="button" onclick="OnFacebook"
             style="height: 64px; background: linear-gradient(#2b82ff, #1152c7); border: 2px solid #6cb0ff; box-shadow: 0 8px 20px rgba(7, 40, 160, 0.55);">

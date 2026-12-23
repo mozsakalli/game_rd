@@ -3,21 +3,51 @@
 [Oo]bj/
 *.user
 *.suo
+*.pdb
+*.mdb
 .vs/
 
-# --- native derleme ciktilari (build_editor.cmd / build_native_static.cmd) ---
+# --- Native & C++ derleme ciktilari ---
 engine/native/build/
+digiplay/native/build/
+digitoyclient/build/
+*.o
+*.obj
+*.lib
+*.a
+*.exp
+*.ilk
+
+# --- Unity uretilen klasor ve IDE dosyalari (ClothCore, UnityRD, vb.) ---
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Uu]serSettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+[Bb]uilds/
+Assembly-CSharp*.csproj
+ClothCore*.csproj
+*.slnx
+*.pidb
+*.booproj
+*.svd
+*.opendb
+*.VC.db
+*.apk
+*.aab
+*.unitypackage
 
 # --- oyun projeleri: editor cache + build ciktilari (yeniden uretilir) ---
-# Library: Artifacts, Registry.g.cs, Game.dll, typemap; Build: game.pak, exe, android/ios/wasm projeleri; UserSettings: kisisel
 Projects/*/Library/
 Projects/*/Build/
 Projects/*/UserSettings/
-# makineye ozel IDE/AI dosyalari: editor her acilista yeniden uretir (IdeFiles)
 Projects/*/*.Game.csproj
 Projects/*/.vscode/mcp.json
+digiplay/games/*/library/
+!digiplay/build/
 
-# --- Android Studio / Gradle (uretilen projelerin icinde; Java LS plugin Android/ klasorlerine de .gradle/ birakabilir) ---
+# --- Android Studio / Gradle ---
 .gradle/
 .cxx/
 .kotlin/
@@ -25,9 +55,18 @@ local.properties
 *.iml
 .idea/
 
-# --- crash dump / log ---
+# --- crash dump / log / gecici debug dosyalari ---
 crash/
 *.log
+*.tmp
+*.bak
+prefs.dat
+digiplay/studio/prefs.dat
+/ed_out.txt
+/ed_err.txt
+/err_*.txt
+/shot.png
+/Library_ui*.png
 
 # --- OS ---
 .DS_Store

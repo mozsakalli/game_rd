@@ -5,6 +5,7 @@ namespace GinRummy.UI;
 
 // Tum standart login akisi, modallar, toast ve DevAction'lar Digiplay.Board.LoginScreenBase'ten gelir.
 // Gin Rummy sadece kendi HTML/CSS gorunumunu, logo partikullerini ve lobby gecisini baglar.
+[UiTemplate("./LoginScreen.html")]
 public partial class LoginScreen : LoginScreenBase
 {
     bool _fxCreated;

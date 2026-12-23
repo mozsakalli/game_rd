@@ -1,0 +1,27 @@
+{
+  "name": "digitoy-games",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "common",
+    "ginrummy"
+  ],
+  "scripts": {
+    "codegen": "dotnet run --project tools/CodecGen -- --out common/protocol --emit-vectors common/protocol/parity_vectors.g.json",
+    "build:common": "npm --workspace=@digitoy/common run build",
+    "test": "node common/protocol/parity_node.mjs && node common/core/core.test.mjs",
+    "build:ginrummy": "npm --workspace=@digitoy/ginrummy run build",
+    "dev:ginrummy": "npm --workspace=@digitoy/ginrummy run dev",
+    "serve:ginrummy": "npm --workspace=@digitoy/ginrummy run serve",
+    "build:all": "npm run codegen && npm run build:common && npm test && npm run build:ginrummy"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.0.1",
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "fflate": "^0.8.4",
+    "typescript": "^5.7.2"
+  }
+}

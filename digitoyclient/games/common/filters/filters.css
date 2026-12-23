@@ -1,0 +1,5 @@
+@filter grayscale url("./Grayscale.fx");
+@filter pulse url("./Pulse.fx");
+@filter shine url("./Shine.fx");
+@filter stripe url("./Stripe.fx");
+@filter vignette url("./Vignette.fx");

@@ -3,6 +3,15 @@ using System.Collections.Generic;
 
 namespace Digiplay;
 
+// C# UiView sinifini acik bir HTML sablonuna baglar (dosya adi dayatmasi yok).
+// Yol .cs dosyasinin klasorune gorelidir: [UiTemplate("./lobby.html")]
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+public sealed class UiTemplateAttribute : Attribute
+{
+    public string Path { get; }
+    public UiTemplateAttribute(string path) => Path = path ?? "";
+}
+
 // 0-alloc, 0-boxing degisim izleyici (UiCompiler tarafindan SyncUi() icinde kullanilir).
 // C# overload resolution dogru tipi derleme aninda secer -> deger degismediyse string/format hic kosmaz.
 public static class UiHash
@@ -111,15 +120,16 @@ public abstract class UiView : Box
 
     // Uretilen kod veya oyun kodu dugume keyframe animasyonu baglar.
     protected KeyframePlayer AttachAnim(Node target, KeyframeClip clip, float duration,
-        Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f)
+        Ease ease = Ease.OutCubic, bool loop = false, bool alternate = false, float delay = 0f,
+        AnimFillMode fillMode = AnimFillMode.None)
     {
         if (target == null || clip == null)
             return null;
         _anims ??= new List<(Node, KeyframePlayer, bool)>();
         var p = new KeyframePlayer();
-        p.Play(clip, duration, ease, loop, alternate, delay);
+        p.Play(clip, duration, ease, loop, alternate, delay, fillMode);
         if (target.Visible)
-            p.Step(target, 0f); // ilk frame degeri hemen uygulansin (flash yok)
+            p.Step(target, 0f); // ilk frame degeri (delay varsa yalniz backwards/both iken) hemen uygulanir
         _anims.Add((target, p, target.Visible));
         return p;
     }

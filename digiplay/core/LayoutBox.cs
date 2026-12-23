@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Digiplay;
 
@@ -32,6 +33,11 @@ public enum OverflowMode { Grow = 0, Visible = 1, Hidden = 2, Wrap = 3, Scroll =
 // kisim uv'den kirpilir, Tile = mantiksal boyutunda sol-ustten doser (CPU grid,
 // TileCap'i asarsa karo buyutulur — shader/doku tekrar modu gerekmez, atlas uyesi olur).
 public enum SpriteFit { Stretch = 0, Contain = 1, Cover = 2, Tile = 3 }
+public enum SpriteFillMethod { None = 0, Horizontal = 1, Vertical = 2 }
+public enum ImageFillMode { Stretch = 0, Cover = 1, Contain = 2, Custom = 3, Tile = 4 }
+public enum TailCorner { None = 0, TopLeft = 1, TopRight = 2, BottomRight = 3, BottomLeft = 4 }
+public enum ShineEdge { Top = 0, Bottom = 1 }
+public enum LightHeightUnit { Px = 0, Fraction = 1 }
 
 public unsafe partial class LayoutBox : Node
 {
@@ -80,6 +86,18 @@ public unsafe partial class LayoutBox : Node
     // trim kutusu ve 9-slice kenarlari da yer degistirir, uv ters hesaplanir.
     [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] bool spriteFlipX;
     [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] bool spriteFlipY;
+    [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] bool spriteFillCenter = true;
+    [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] SpriteFillMethod spriteFillMethod;
+    [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] float spriteFillAmount = 1f;
+    [SerializeField, Category("Fill"), ShowIf(nameof(sprite))] bool spriteFillFromEnd;
+
+    // --- gorsel dolgu (Image Fill: CSS background-image — border/radius/shadow/shine/light ile birlesir) ---
+    [SerializeField, Category("Fill")] Sprite fillImage;
+    [SerializeField, Category("Fill"), ShowIf(nameof(fillImage))] ImageFillMode fillImageMode = ImageFillMode.Cover;
+    [SerializeField, Category("Fill"), ShowIf(nameof(fillImage))] Color fillImageTint = Color.White;
+    [SerializeField, Category("Fill"), ShowIf(nameof(fillImage))] Vec2 fillImageSize;
+    [SerializeField, Category("Fill"), ShowIf(nameof(fillImage))] Vec2 fillImagePosition;
+    [SerializeField, Category("Fill"), ShowIf(nameof(fillImage))] Vec2 fillImageOffset;
 
     float padLeft { get => padding.x; set => padding.x = value; }
     float padTop { get => padding.y; set => padding.y = value; }
@@ -99,24 +117,46 @@ public unsafe partial class LayoutBox : Node
     [SerializeField, Category("Shadow")] Vec2 shadowOffset = new(0, 4);
     [SerializeField, Category("Shadow")] float shadowBlur = 8f;   // falloff yari genisligi (dunya px)
     [SerializeField, Category("Shadow")] float shadowGrow;        // kutuyu her yonde genislet (spread)
+    [SerializeField, Category("Shadow")] bool shadowOuterOnly;    // true: kutunun kendi rounded-rect'i golgeden cikarilir
 
     // --- ic golge (alpha > 0 ise dolgu ustune, border altina kenardan iceri sonen band) ---
     [SerializeField, Category("Shadow")] Color innerShadowColor = Color.Transparent;
     [SerializeField, Category("Shadow")] float innerShadowBlur = 8f;  // bandin derinligi (dunya px)
+    [SerializeField, Category("Shadow")] Vec2 innerShadowOffset;      // y-down px; (0,0) = simetrik
 
     // --- isik/gloss (alpha > 0 ise ust-ortaya asili yumusak radyal parlama; EmitRadial, +4 quad) ---
     [SerializeField, Category("Shadow")] Color lightColor = Color.Transparent;
     [SerializeField, Category("Shadow")] float lightWidth = 0.9f;        // kutu genisligi orani
-    [SerializeField, Category("Shadow")] float lightHeight = 24f;        // dunya px
+    [SerializeField, Category("Shadow")] float lightHeight = 24f;        // Px modunda dunya px, Fraction modunda kutu yuksekligi orani
+    [SerializeField, Category("Shadow")] LightHeightUnit lightHeightUnit = LightHeightUnit.Px;
     [SerializeField, Category("Shadow")] Vec2 lightOffset = new(0, 2);   // x: merkezden kayma, y: ust kenardan asagi
 
-    // --- cozulmus durum ---
+    // --- parlama bandi / shine (ust veya alt kenardan iceri sonen, koselere kirpilmis bant) ---
+    [SerializeField, Category("Shadow")] Color shineColor = Color.Transparent;
+    [SerializeField, Category("Shadow")] ShineEdge shineEdge = ShineEdge.Top;
+    [SerializeField, Category("Shadow")] float shineHeight = 0.5f;       // kutu yuksekligi orani (0..1)
+    [SerializeField, Category("Shadow")] float shineEndAlpha;            // bandin ic ucundaki alfa carpani (0..1)
+
+    // --- geometri / sekil (Shear = yatay egim, Taper = trapez, Tail = konusma balonu kuyrugu) ---
+    [SerializeField, Category("Fill")] float shear;                      // derece; + = ust kenar saga yatar
+    [SerializeField, Category("Fill")] Vec2 taper;                       // x = ust daralma (0..0.95), y = alt daralma
+    [SerializeField, Category("Fill")] TailCorner tail;                  // konusma balonu kuyrugu kosesi
+    [SerializeField, Category("Fill")] float tailSize = 16f;             // kuyruk yuksekligi (px)
+
+    // --- bagimsiz border FX (Node.Effects/FxParams govdeye, bunlar yalniz border halkasina gider) ---
+    List<PixelEffect> _borderEffects;
+    public List<PixelEffect> BorderEffects => _borderEffects ??= new();
+    public Vec4 BorderFxParams;
+
+    // --- cozulmus durum (Yoga dogrudan bu inline struct'lar uzerinde kosar; 0 heap alloc) ---
+    internal FlexStyle _flex = FlexStyle.Default;
+    internal FlexLayoutState _fl = FlexLayoutState.CreateDefault();
     float _rw, _rh;
     float _placedX, _placedY;   // layout'un son yazdigi lokal pozisyon
     bool _hasPlaced;            // false = pozisyon authored (bagimsiz kutu)
     internal bool _dirty = true;
     internal bool _queued;
-    // Son cozumde beni dizen ebeveyn kutu (ResolveTop/FinishChild yazar). Cizim
+    // Son cozumde beni dizen ebeveyn kutu (ResolveTop/ApplyFlexChildren yazar). Cizim
     // yolu (klip zinciri) her frame GetComponent ile ata aramak yerine bunu izler;
     // reparent/overflow degisimi relayout tetikledigi icin hep guncel.
     LayoutBox _parentBox;
@@ -125,28 +165,85 @@ public unsafe partial class LayoutBox : Node
     // Cizim sirasi icin ozel bir sey YOK: Scene.Render hiyerarsi DFS'iyle submit eder,
     // ayni katmanda parent < cocuk kendiliginden; katman = Renderer._effectiveOrder.
 
-    // --- public API (property'ler kirletir; alanlara dogrudan erisim yok) ---
+    // --- public API (property'ler _flex'e yazar ve kirletir) ---
     public bool FitScreen { get => fitScreen; set { if (fitScreen != value) { fitScreen = value; MarkDirty(); } } }
-    public override float Width { get => width; set { if (width != value) { width = value; MarkDirty(); } } }
-    public override float Height { get => height; set { if (height != value) { height = value; MarkDirty(); } } }
+    public override float Width { get => width; set { width = value; _flex.Width = value > 0f ? FlexValue.Px(value) : FlexValue.Auto; MarkDirty(); } }
+    public override float Height { get => height; set { height = value; _flex.Height = value > 0f ? FlexValue.Px(value) : FlexValue.Auto; MarkDirty(); } }
+    public FlexValue WidthVal { get => _flex.Width; set { if (_flex.Width != value) { _flex.Width = value; width = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue HeightVal { get => _flex.Height; set { if (_flex.Height != value) { _flex.Height = value; height = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue BasisVal { get => _flex.Basis; set { if (_flex.Basis != value) { _flex.Basis = value; MarkDirty(); } } }
     public Vec2 Pivot { get => pivot; set { if (pivot.x != value.x || pivot.y != value.y) { pivot = value; MarkDirty(); } } }
     public Vec2 AnchorMin { get => anchorMin; set { if (anchorMin.x != value.x || anchorMin.y != value.y) { anchorMin = value; MarkDirty(); } } }
     public Vec2 AnchorMax { get => anchorMax; set { if (anchorMax.x != value.x || anchorMax.y != value.y) { anchorMax = value; MarkDirty(); } } }
     public Vec2 AnchoredPos { get => anchoredPos; set { if (anchoredPos.x != value.x || anchoredPos.y != value.y) { anchoredPos = value; MarkDirty(); } } }
-    public float Grow { get => grow; set { if (grow != value) { grow = value; MarkDirty(); } } }
-    public float Shrink { get => shrink; set { if (shrink != value) { shrink = value; MarkDirty(); } } }
-    public Vec4 Margin { get => margin; set { margin = value; MarkDirty(); } }
-    public float MarginLeft { get => margin.x; set { if (margin.x != value) { margin.x = value; MarkDirty(); } } }
-    public float MarginTop { get => margin.y; set { if (margin.y != value) { margin.y = value; MarkDirty(); } } }
-    public float MarginRight { get => margin.z; set { if (margin.z != value) { margin.z = value; MarkDirty(); } } }
-    public float MarginBottom { get => margin.w; set { if (margin.w != value) { margin.w = value; MarkDirty(); } } }
-    public float MarginAll { get => margin.x; set { margin = new Vec4(value, value, value, value); MarkDirty(); } }
-    public float MinWidth { get => minWidth; set { if (minWidth != value) { minWidth = value; MarkDirty(); } } }
-    public float MaxWidth { get => maxWidth; set { if (maxWidth != value) { maxWidth = value; MarkDirty(); } } }
-    public float MinHeight { get => minHeight; set { if (minHeight != value) { minHeight = value; MarkDirty(); } } }
-    public float MaxHeight { get => maxHeight; set { if (maxHeight != value) { maxHeight = value; MarkDirty(); } } }
-    public LayoutAlignSelf AlignSelf { get => alignSelf; set { if (alignSelf != value) { alignSelf = value; MarkDirty(); } } }
-    public bool IgnoreLayout { get => ignoreLayout; set { if (ignoreLayout != value) { ignoreLayout = value; MarkDirty(); } } }
+    public float Grow { get => _flex.Grow; set { if (_flex.Grow != value) { grow = value; _flex.Grow = value; MarkDirty(); } } }
+    public float Shrink { get => _flex.Shrink; set { if (_flex.Shrink != value) { shrink = value; _flex.Shrink = value; MarkDirty(); } } }
+    public Vec4 Margin
+    {
+        get => margin;
+        set
+        {
+            margin = value;
+            _flex.Margin.Left = FlexValue.Px(value.x);
+            _flex.Margin.Top = FlexValue.Px(value.y);
+            _flex.Margin.Right = FlexValue.Px(value.z);
+            _flex.Margin.Bottom = FlexValue.Px(value.w);
+            MarkDirty();
+        }
+    }
+    public float MarginLeft { get => margin.x; set { margin.x = value; _flex.Margin.Left = FlexValue.Px(value); MarkDirty(); } }
+    public float MarginTop { get => margin.y; set { margin.y = value; _flex.Margin.Top = FlexValue.Px(value); MarkDirty(); } }
+    public float MarginRight { get => margin.z; set { margin.z = value; _flex.Margin.Right = FlexValue.Px(value); MarkDirty(); } }
+    public float MarginBottom { get => margin.w; set { margin.w = value; _flex.Margin.Bottom = FlexValue.Px(value); MarkDirty(); } }
+    public float MarginAll { get => margin.x; set => Margin = new Vec4(value, value, value, value); }
+    public FlexValue MarginLeftVal { get => _flex.Margin.Left; set { if (_flex.Margin.Left != value) { _flex.Margin.Left = value; margin.x = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue MarginTopVal { get => _flex.Margin.Top; set { if (_flex.Margin.Top != value) { _flex.Margin.Top = value; margin.y = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue MarginRightVal { get => _flex.Margin.Right; set { if (_flex.Margin.Right != value) { _flex.Margin.Right = value; margin.z = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue MarginBottomVal { get => _flex.Margin.Bottom; set { if (_flex.Margin.Bottom != value) { _flex.Margin.Bottom = value; margin.w = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public float MinWidth { get => minWidth; set { minWidth = value; _flex.MinWidth = value > 0f ? FlexValue.Px(value) : FlexValue.Undefined; MarkDirty(); } }
+    public float MaxWidth { get => maxWidth; set { maxWidth = value; _flex.MaxWidth = value > 0f ? FlexValue.Px(value) : FlexValue.Undefined; MarkDirty(); } }
+    public float MinHeight { get => minHeight; set { minHeight = value; _flex.MinHeight = value > 0f ? FlexValue.Px(value) : FlexValue.Undefined; MarkDirty(); } }
+    public float MaxHeight { get => maxHeight; set { maxHeight = value; _flex.MaxHeight = value > 0f ? FlexValue.Px(value) : FlexValue.Undefined; MarkDirty(); } }
+    public FlexValue MinWidthVal { get => _flex.MinWidth; set { if (_flex.MinWidth != value) { _flex.MinWidth = value; MarkDirty(); } } }
+    public FlexValue MaxWidthVal { get => _flex.MaxWidth; set { if (_flex.MaxWidth != value) { _flex.MaxWidth = value; MarkDirty(); } } }
+    public FlexValue MinHeightVal { get => _flex.MinHeight; set { if (_flex.MinHeight != value) { _flex.MinHeight = value; MarkDirty(); } } }
+    public FlexValue MaxHeightVal { get => _flex.MaxHeight; set { if (_flex.MaxHeight != value) { _flex.MaxHeight = value; MarkDirty(); } } }
+    public LayoutAlignSelf AlignSelf
+    {
+        get => alignSelf;
+        set
+        {
+            alignSelf = value;
+            _flex.AlignSelf = value switch
+            {
+                LayoutAlignSelf.Start => FlexAlign.FlexStart,
+                LayoutAlignSelf.Center => FlexAlign.Center,
+                LayoutAlignSelf.End => FlexAlign.FlexEnd,
+                LayoutAlignSelf.Stretch => FlexAlign.Stretch,
+                _ => FlexAlign.Auto,
+            };
+            MarkDirty();
+        }
+    }
+    public FlexAlign AlignSelfVal { get => _flex.AlignSelf; set { if (_flex.AlignSelf != value) { _flex.AlignSelf = value; MarkDirty(); } } }
+    public FlexAlign AlignItems { get => _flex.AlignItems; set { if (_flex.AlignItems != value) { _flex.AlignItems = value; MarkDirty(); } } }
+    public FlexAlign AlignContent { get => _flex.AlignContent; set { if (_flex.AlignContent != value) { _flex.AlignContent = value; MarkDirty(); } } }
+    public FlexJustify JustifyContent { get => _flex.JustifyContent; set { if (_flex.JustifyContent != value) { _flex.JustifyContent = value; MarkDirty(); } } }
+    public FlexDirection FlexDir { get => _flex.Direction; set { if (_flex.Direction != value) { _flex.Direction = value; MarkDirty(); } } }
+    public FlexWrap FlexWrap { get => _flex.Wrap; set { if (_flex.Wrap != value) { _flex.Wrap = value; MarkDirty(); } } }
+    public FlexPosition PositionType { get => _flex.PositionType; set { if (_flex.PositionType != value) { _flex.PositionType = value; MarkDirty(); } } }
+    public FlexBoxSizing BoxSizing { get => _flex.BoxSizing; set { if (_flex.BoxSizing != value) { _flex.BoxSizing = value; MarkDirty(); } } }
+    public FlexValue InsetLeft { get => _flex.Position.Left; set { if (_flex.Position.Left != value) { _flex.Position.Left = value; MarkDirty(); } } }
+    public FlexValue InsetTop { get => _flex.Position.Top; set { if (_flex.Position.Top != value) { _flex.Position.Top = value; MarkDirty(); } } }
+    public FlexValue InsetRight { get => _flex.Position.Right; set { if (_flex.Position.Right != value) { _flex.Position.Right = value; MarkDirty(); } } }
+    public FlexValue InsetBottom { get => _flex.Position.Bottom; set { if (_flex.Position.Bottom != value) { _flex.Position.Bottom = value; MarkDirty(); } } }
+    public float RowGap { get => _flex.RowGap; set { if (_flex.RowGap != value) { _flex.RowGap = value; MarkDirty(); } } }
+    public float ColumnGap { get => _flex.ColumnGap; set { if (_flex.ColumnGap != value) { _flex.ColumnGap = value; MarkDirty(); } } }
+    public float AspectRatio { get => _flex.AspectRatio; set { if (!(_flex.AspectRatio == value || (float.IsNaN(_flex.AspectRatio) && float.IsNaN(value)))) { _flex.AspectRatio = value; MarkDirty(); } } }
+    public int Order { get => _flex.Order; set { if (_flex.Order != value) { _flex.Order = value; ParentBox()?.MarkDirty(); MarkDirty(); } } }
+    public FlexValue TranslateX { get => _flex.TranslateX; set { if (_flex.TranslateX != value) { _flex.TranslateX = value; MarkDirty(); } } }
+    public FlexValue TranslateY { get => _flex.TranslateY; set { if (_flex.TranslateY != value) { _flex.TranslateY = value; MarkDirty(); } } }
+    public bool IgnoreLayout { get => ignoreLayout; set { if (ignoreLayout != value) { ignoreLayout = value; ParentBox()?.MarkDirty(); MarkDirty(); } } }
     public override bool Visible
     {
         get => base.Visible;
@@ -159,25 +256,78 @@ public unsafe partial class LayoutBox : Node
             {
                 // Gizli cocuk onceki sweep'te atlandigi icin _dirty=true kalmis olabilir -> parent'i acikca kirlet.
                 _dirty = true;
-                _prefWValid = _prefHValid = false;
+                _fl.ComputedFlexBasis = float.NaN;
                 ParentBox()?.MarkDirty();
                 QueueSweep();
             }
             else if (value) { _dirty = true; QueueSweep(); }
         }
     }
-    public LayoutMode Layout { get => layout; set { if (layout != value) { layout = value; MarkDirty(); } } }
-    public float Spacing { get => spacing; set { if (spacing != value) { spacing = value; MarkDirty(); } } }
-    public Vec4 Padding { get => padding; set { padding = value; MarkDirty(); } }
-    public float PadLeft { get => padLeft; set { if (padLeft != value) { padLeft = value; MarkDirty(); } } }
-    public float PadTop { get => padTop; set { if (padTop != value) { padTop = value; MarkDirty(); } } }
-    public float PadRight { get => padRight; set { if (padRight != value) { padRight = value; MarkDirty(); } } }
-    public float PadBottom { get => padBottom; set { if (padBottom != value) { padBottom = value; MarkDirty(); } } }
-    public LayoutAlign AlignChildren { get => alignChildren; set { if (alignChildren != value) { alignChildren = value; MarkDirty(); } } }
-    public LayoutJustify JustifyChildren { get => justifyChildren; set { if (justifyChildren != value) { justifyChildren = value; MarkDirty(); } } }
-    public bool Reverse { get => reverse; set { if (reverse != value) { reverse = value; MarkDirty(); } } }
-    public OverflowMode OverflowX { get => overflowX; set { if (overflowX != value) { overflowX = value; MarkDirty(); } } }
-    public OverflowMode OverflowY { get => overflowY; set { if (overflowY != value) { overflowY = value; MarkDirty(); } } }
+    void SyncFlexDirection()
+    {
+        _flex.Direction = layout == LayoutMode.Vertical
+            ? (reverse ? FlexDirection.ColumnReverse : FlexDirection.Column)
+            : (reverse ? FlexDirection.RowReverse : FlexDirection.Row);
+    }
+    public LayoutMode Layout { get => layout; set { if (layout != value) { layout = value; SyncFlexDirection(); MarkDirty(); } } }
+    public float Spacing { get => spacing; set { spacing = value; _flex.RowGap = value; _flex.ColumnGap = value; MarkDirty(); } }
+    public Vec4 Padding
+    {
+        get => padding;
+        set
+        {
+            padding = value;
+            _flex.Padding.Left = FlexValue.Px(value.x);
+            _flex.Padding.Top = FlexValue.Px(value.y);
+            _flex.Padding.Right = FlexValue.Px(value.z);
+            _flex.Padding.Bottom = FlexValue.Px(value.w);
+            MarkDirty();
+        }
+    }
+    public float PadLeft { get => padLeft; set { padLeft = value; _flex.Padding.Left = FlexValue.Px(value); MarkDirty(); } }
+    public float PadTop { get => padTop; set { padTop = value; _flex.Padding.Top = FlexValue.Px(value); MarkDirty(); } }
+    public float PadRight { get => padRight; set { padRight = value; _flex.Padding.Right = FlexValue.Px(value); MarkDirty(); } }
+    public float PadBottom { get => padBottom; set { padBottom = value; _flex.Padding.Bottom = FlexValue.Px(value); MarkDirty(); } }
+    public FlexValue PadLeftVal { get => _flex.Padding.Left; set { if (_flex.Padding.Left != value) { _flex.Padding.Left = value; padLeft = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue PadTopVal { get => _flex.Padding.Top; set { if (_flex.Padding.Top != value) { _flex.Padding.Top = value; padTop = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue PadRightVal { get => _flex.Padding.Right; set { if (_flex.Padding.Right != value) { _flex.Padding.Right = value; padRight = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public FlexValue PadBottomVal { get => _flex.Padding.Bottom; set { if (_flex.Padding.Bottom != value) { _flex.Padding.Bottom = value; padBottom = value.Unit == FlexUnit.Point ? value.Value : 0f; MarkDirty(); } } }
+    public LayoutAlign AlignChildren
+    {
+        get => alignChildren;
+        set
+        {
+            alignChildren = value;
+            _flex.AlignItems = value switch
+            {
+                LayoutAlign.Center => FlexAlign.Center,
+                LayoutAlign.End => FlexAlign.FlexEnd,
+                _ => FlexAlign.FlexStart,
+            };
+            MarkDirty();
+        }
+    }
+    public LayoutJustify JustifyChildren
+    {
+        get => justifyChildren;
+        set
+        {
+            justifyChildren = value;
+            _flex.JustifyContent = value switch
+            {
+                LayoutJustify.Center => FlexJustify.Center,
+                LayoutJustify.End => FlexJustify.FlexEnd,
+                LayoutJustify.SpaceBetween => FlexJustify.SpaceBetween,
+                LayoutJustify.SpaceAround => FlexJustify.SpaceAround,
+                LayoutJustify.SpaceEvenly => FlexJustify.SpaceEvenly,
+                _ => FlexJustify.FlexStart,
+            };
+            MarkDirty();
+        }
+    }
+    public bool Reverse { get => reverse; set { if (reverse != value) { reverse = value; SyncFlexDirection(); MarkDirty(); } } }
+    public OverflowMode OverflowX { get => overflowX; set { if (overflowX != value) { overflowX = value; if (value == OverflowMode.Wrap) _flex.Wrap = FlexWrap.Wrap; MarkDirty(); } } }
+    public OverflowMode OverflowY { get => overflowY; set { if (overflowY != value) { overflowY = value; if (value == OverflowMode.Wrap) _flex.Wrap = FlexWrap.Wrap; MarkDirty(); } } }
     public OverflowMode Overflow { get => overflowX; set { OverflowX = value; OverflowY = value; } }
 
     // --- scroll ---
@@ -187,8 +337,8 @@ public unsafe partial class LayoutBox : Node
     public Vec2 ScrollMax { get { ResolveIfDirty(); return _scrollMax; } }
     Vec2 _scrollMax;
 
-    // Clamp'siz yazim (overscroll/yay ScrollView'de). Boyut degismez: kirletmek yerine
-    // cocuklar dogrudan yeniden yerlesir; kutu zaten kirliyse bekleyen cozum yeni degeri okur.
+    // Clamp'siz yazim (overscroll/yay ScrollView'de). Boyut degismez: Yoga tekrar kosmaz,
+    // yalniz cocuklarin pozisyonuna yeni ofset yazilir.
     public Vec2 ScrollOffset
     {
         get => scrollOffset;
@@ -198,19 +348,18 @@ public unsafe partial class LayoutBox : Node
                 return;
             scrollOffset = value;
             if (!_dirty && Stage != null && !_destroyed)
-                ArrangeChildren();
+                ApplyScrollPositions();
         }
     }
 
-    // Stil degisimi layout'u ETKILEMEZ; quad emisyonu her frame stil alanlarindan
-    // okur — cache yok, kirletme gerekmez.
+    // Border layout'u (CSS border-box) etkiler -> degisimde MarkDirty; diger stil alanlari kirletmez.
     public Gradient Fill { get => fill; set => fill = value; }
-    public Vec4 Border { get => border; set => border = value; }
-    public float BorderLeft { get => borderLeft; set => borderLeft = value; }
-    public float BorderTop { get => borderTop; set => borderTop = value; }
-    public float BorderRight { get => borderRight; set => borderRight = value; }
-    public float BorderBottom { get => borderBottom; set => borderBottom = value; }
-    public float BorderWidth { get => borderLeft; set { borderLeft = borderTop = borderRight = borderBottom = value; } }
+    public Vec4 Border { get => border; set { if (border.x != value.x || border.y != value.y || border.z != value.z || border.w != value.w) { border = value; MarkDirty(); } } }
+    public float BorderLeft { get => borderLeft; set { if (borderLeft != value) { borderLeft = value; MarkDirty(); } } }
+    public float BorderTop { get => borderTop; set { if (borderTop != value) { borderTop = value; MarkDirty(); } } }
+    public float BorderRight { get => borderRight; set { if (borderRight != value) { borderRight = value; MarkDirty(); } } }
+    public float BorderBottom { get => borderBottom; set { if (borderBottom != value) { borderBottom = value; MarkDirty(); } } }
+    public float BorderWidth { get => borderLeft; set => Border = new Vec4(value, value, value, value); }
     public Gradient BorderFill { get => borderFill; set => borderFill = value; }
     public Vec4 Radius { get => radius; set => radius = value; }
     public float RadiusTL { get => radiusTL; set => radiusTL = value; }
@@ -219,23 +368,47 @@ public unsafe partial class LayoutBox : Node
     public float RadiusBL { get => radiusBL; set => radiusBL = value; }
     public float CornerRadius { get => radiusTL; set { radiusTL = radiusTR = radiusBR = radiusBL = value; } }
 
-    public Sprite Sprite { get => sprite; set => sprite = value; }
+    public Sprite Sprite { get => sprite; set { if (!ReferenceEquals(sprite, value)) { sprite = value; MarkDirty(); } } }
     public SpriteFit SpriteFit { get => spriteFit; set => spriteFit = value; }
     public bool SpriteFlipX { get => spriteFlipX; set => spriteFlipX = value; }
     public bool SpriteFlipY { get => spriteFlipY; set => spriteFlipY = value; }
+    public bool SpriteFillCenter { get => spriteFillCenter; set => spriteFillCenter = value; }
+    public SpriteFillMethod SpriteFillMethod { get => spriteFillMethod; set => spriteFillMethod = value; }
+    public float SpriteFillAmount { get => spriteFillAmount; set => spriteFillAmount = Math.Clamp(value, 0f, 1f); }
+    public bool SpriteFillFromEnd { get => spriteFillFromEnd; set => spriteFillFromEnd = value; }
+
+    public Sprite FillImage { get => fillImage; set => fillImage = value; }
+    public ImageFillMode FillImageMode { get => fillImageMode; set => fillImageMode = value; }
+    public Color FillImageTint { get => fillImageTint; set => fillImageTint = value; }
+    public Vec2 FillImageSize { get => fillImageSize; set => fillImageSize = value; }
+    public Vec2 FillImagePosition { get => fillImagePosition; set => fillImagePosition = value; }
+    public Vec2 FillImageOffset { get => fillImageOffset; set => fillImageOffset = value; }
 
     public Color ShadowColor { get => shadowColor; set => shadowColor = value; }
     public Vec2 ShadowOffset { get => shadowOffset; set => shadowOffset = value; }
     public float ShadowBlur { get => shadowBlur; set => shadowBlur = value; }
     public float ShadowGrow { get => shadowGrow; set => shadowGrow = value; }
+    public bool ShadowOuterOnly { get => shadowOuterOnly; set => shadowOuterOnly = value; }
 
     public Color InnerShadowColor { get => innerShadowColor; set => innerShadowColor = value; }
     public float InnerShadowBlur { get => innerShadowBlur; set => innerShadowBlur = value; }
+    public Vec2 InnerShadowOffset { get => innerShadowOffset; set => innerShadowOffset = value; }
 
     public Color LightColor { get => lightColor; set => lightColor = value; }
     public float LightWidth { get => lightWidth; set => lightWidth = value; }
     public float LightHeight { get => lightHeight; set => lightHeight = value; }
+    public LightHeightUnit LightHeightUnit { get => lightHeightUnit; set => lightHeightUnit = value; }
     public Vec2 LightOffset { get => lightOffset; set => lightOffset = value; }
+
+    public Color ShineColor { get => shineColor; set => shineColor = value; }
+    public ShineEdge ShineEdge { get => shineEdge; set => shineEdge = value; }
+    public float ShineHeight { get => shineHeight; set => shineHeight = value; }
+    public float ShineEndAlpha { get => shineEndAlpha; set => shineEndAlpha = value; }
+
+    public float Shear { get => shear; set => shear = value; }
+    public Vec2 Taper { get => taper; set => taper = value; }
+    public TailCorner Tail { get => tail; set => tail = value; }
+    public float TailSize { get => tailSize; set => tailSize = value; }
 
     // Cozulmus rect: okumak COZER (lazy pull) — ilk frame dahil hep guncel.
     public float RectWidth { get { ResolveIfDirty(); return _rw; } }
@@ -305,10 +478,16 @@ public unsafe partial class LayoutBox : Node
     public void MarkDirty()
     {
         var b = this;
-        while (b != null && !b._dirty)
+        while (b != null)
         {
+            b._fl.ComputedFlexBasis = float.NaN;
+            if (b._dirty)
+            {
+                // Zincir zaten yukari dogru kirli olsa da flex-basis'i temizle.
+                b = b.ParentBox();
+                continue;
+            }
             b._dirty = true;
-            b._prefWValid = b._prefHValid = false;
             b = b.ParentBox();
         }
         QueueSweep();
@@ -329,7 +508,7 @@ public unsafe partial class LayoutBox : Node
     protected internal override void OnChildrenChanged() => MarkDirty();
 
     // Dogrudan ebeveyn dugumdeki aktif kutu (katilik kurali: atlama yok).
-    LayoutBox ParentBox()
+    internal LayoutBox ParentBox()
         => Parent is LayoutBox b && b.Visible && !b._destroyed ? b : null;
 
     Camera FitCamera()
@@ -359,16 +538,18 @@ public unsafe partial class LayoutBox : Node
     {
         if (fitScreen) return true;
         if (ParentBox() != null) return false;
-        if (alignSelf == LayoutAlignSelf.Stretch) return true;
-        return this is UiView && FirstChild is LayoutBox fc && fc.alignSelf == LayoutAlignSelf.Stretch;
+        if (_flex.Width.Unit == FlexUnit.Percent || alignSelf == LayoutAlignSelf.Stretch) return true;
+        return this is UiView && FirstChild is LayoutBox fc &&
+               (fc._flex.Width.Unit == FlexUnit.Percent || fc.alignSelf == LayoutAlignSelf.Stretch);
     }
 
     bool WantsViewportH()
     {
         if (fitScreen) return true;
         if (ParentBox() != null) return false;
-        if (grow > 0f) return true;
-        return this is UiView && FirstChild is LayoutBox fc && fc.grow > 0f;
+        if (_flex.Height.Unit == FlexUnit.Percent || _flex.Grow > 0f) return true;
+        return this is UiView && FirstChild is LayoutBox fc &&
+               (fc._flex.Height.Unit == FlexUnit.Percent || fc._flex.Grow > 0f);
     }
 
     internal bool TracksViewport => WantsViewportW() || WantsViewportH();
@@ -376,6 +557,7 @@ public unsafe partial class LayoutBox : Node
     // Son uygulanan kamera rect surumu — ekran boyutu degismedikce tek int kiyasi (~1ns, 0 alloc).
     int _fitCamVersion = -1;
     float _fitX, _fitY;
+    int _lastSpriteW, _lastSpriteH;
 
     public void ResolveIfDirty()
     {
@@ -403,201 +585,120 @@ public unsafe partial class LayoutBox : Node
         top.ResolveTop();
     }
 
-    // Zincir tepesi: kendi rect'ini kur, alt agaci diz. Dirty bayraklari cozumun
-    // BASINDA dusurulur (cozum ici okuma yari-guncel deger gorur — reentrancy guard).
+    // Zincir tepesi: Yoga cozucusunu kokten kosturur, sonucu alt agaca yazar.
     void ResolveTop()
     {
-        _dirty = false;
         var parent = ParentBox();
         _parentBox = parent;
         bool vw = WantsViewportW();
         bool vh = WantsViewportH();
+        float availW = float.NaN, availH = float.NaN;
+        float fx = 0f, fy = 0f;
+        bool hasFit = false;
+
         if (vw || vh)
         {
             var cam = FitCamera();
             if (cam != null) _fitCamVersion = cam.RectVersion;
-            if (FitRect(out float fx, out float fy, out float fw, out float fh))
+            if (FitRect(out fx, out fy, out float fw, out float fh))
             {
-                _rw = vw ? fw : PreferredW();
-                _rh = vh ? fh : PreferredH();
+                hasFit = true;
                 _fitX = fx;
                 _fitY = fy;
-                if (fitScreen || (vw && vh))
-                    SetPos(fx + pivot.x * _rw, fy + pivot.y * _rh);
+                if (vw) availW = fw;
+                if (vh) availH = fh;
             }
         }
-        else if (parent != null)
+
+        if (!hasFit && parent != null)
         {
-            // Guvenlik dali: invariant geregi normalde tepe kutunun ebeveyni yoktur.
             PlaceInParent(parent);
+            FlexSolver.CalculateLayout(this, _rw, _rh);
+            ApplyFlexChildren();
+            return;
         }
-        else
-        {
-            // Bagimsiz kutu: boyut preferred, pozisyona DOKUNULMAZ (authored kalir).
-            _rw = PreferredW();
-            _rh = PreferredH();
+
+        FlexSolver.CalculateLayout(this, availW, availH);
+        _rw = float.IsNaN(_fl.DimWidth) ? 0f : _fl.DimWidth;
+        _rh = float.IsNaN(_fl.DimHeight) ? 0f : _fl.DimHeight;
+        _dirty = false;
+
+        if (hasFit && (fitScreen || (vw && vh)))
+            SetPos(fx + pivot.x * _rw, fy + pivot.y * _rh);
+        else if (!hasFit)
             _hasPlaced = false;
+
+        ApplyFlexChildren();
+    }
+
+    static float ResolveTranslate(FlexValue v, float selfSize) => v.Unit switch
+    {
+        FlexUnit.Point => v.Value,
+        FlexUnit.Percent => v.Value * 0.01f * selfSize,
+        _ => 0f,
+    };
+
+    // Yoga cozumunun urettigi rect ve pozisyonlari alt agaca uygular (0 alloc).
+    void ApplyFlexChildren()
+    {
+        float offX = ScrollsX ? scrollOffset.x : 0f;
+        float offY = ScrollsY ? scrollOffset.y : 0f;
+        float tlx = -pivot.x * _rw - offX;
+        float tly = -pivot.y * _rh - offY;
+
+        for (var t = FirstChild; t != null; t = t.NextSibling)
+        {
+            var b = BoxOf(t);
+            if (b == null)
+                continue;
+            b._parentBox = this;
+            if (b.ignoreLayout)
+            {
+                // Eski anchor tabanli dekor/arkaplan kutusu: Yoga disi, anchor'la yerlesir.
+                b.PlaceInParent(this);
+                FlexSolver.CalculateLayout(b, b._rw, b._rh);
+                b._dirty = false;
+                b.ApplyFlexChildren();
+                continue;
+            }
+            b._rw = float.IsNaN(b._fl.DimWidth) ? 0f : b._fl.DimWidth;
+            b._rh = float.IsNaN(b._fl.DimHeight) ? 0f : b._fl.DimHeight;
+            b._dirty = false;
+            float tx = ResolveTranslate(b._flex.TranslateX, b._rw);
+            float ty = ResolveTranslate(b._flex.TranslateY, b._rh);
+            b.SetPos(tlx + b._fl.PosLeft + b.pivot.x * b._rw + tx, tly + b._fl.PosTop + b.pivot.y * b._rh + ty);
+            b.ApplyFlexChildren();
         }
-        ArrangeChildren();
+
+        if (ScrollsX || ScrollsY)
+            MeasureScrollContent(offX, offY);
     }
 
-    // --- olcum (measure): asagidan yukari, yalniz kutulardan ---
-    // Cache: alt agac olcumu pahali (metin satir kirma, wrap taramasi) ve ayni kutu
-    // bir cozumde atalarinin her seviyesinden tekrar olculur (O(n*derinlik)).
-    // MarkDirty zinciri yukari kirletirken cache'i de dusurur -> tutarlilik dirty
-    // invariantindan gelir; cozum sirasinda her kutu en fazla 1 kez olculur.
-    float _prefW, _prefH;
-    bool _prefWValid, _prefHValid;
-    int _lastSpriteW, _lastSpriteH;
-
-    float PreferredW()
+    // ScrollOffset degisince Yoga'yi yeniden kosturmadan yalniz cocuk pozisyonlarini kaydirir.
+    void ApplyScrollPositions()
     {
-        if (_prefWValid)
-            return _prefW;
-        _prefW = ClampW(ComputePreferredW());
-        _prefWValid = true;
-        return _prefW;
+        float offX = ScrollsX ? scrollOffset.x : 0f;
+        float offY = ScrollsY ? scrollOffset.y : 0f;
+        float tlx = -pivot.x * _rw - offX;
+        float tly = -pivot.y * _rh - offY;
+
+        for (var t = FirstChild; t != null; t = t.NextSibling)
+        {
+            var b = BoxOf(t);
+            if (b == null || b.ignoreLayout)
+                continue;
+            float tx = ResolveTranslate(b._flex.TranslateX, b._rw);
+            float ty = ResolveTranslate(b._flex.TranslateY, b._rh);
+            b.SetPos(tlx + b._fl.PosLeft + b.pivot.x * b._rw + tx, tly + b._fl.PosTop + b.pivot.y * b._rh + ty);
+        }
+        MeasureScrollContent(offX, offY);
     }
 
-    float PreferredH()
-    {
-        if (_prefHValid)
-            return _prefH;
-        _prefH = ClampH(ComputePreferredH());
-        _prefHValid = true;
-        return _prefH;
-    }
-
-    // min/max (0 = yok). Tum boyut yazimlari buradan gecer; default'ta 2 kiyas.
+    // min/max (0 = yok) — yalniz legacy IgnoreLayout anchor yerlesimi icin.
     float ClampW(float w) => maxWidth > 0 && w > maxWidth ? maxWidth : (w < minWidth ? minWidth : w);
     float ClampH(float h) => maxHeight > 0 && h > maxHeight ? maxHeight : (h < minHeight ? minHeight : h);
 
-    // Cocugun ana/capraz eksende layout'a girdigi dis boyut (preferred + margin).
-    float OuterW() => PreferredW() + margin.x + margin.z;
-    float OuterH() => PreferredH() + margin.y + margin.w;
-
-    float ComputePreferredW()
-    {
-        // Grow disinda icerik kutuyu buyutmez: eksen boyutu salt authored.
-        if (overflowX != OverflowMode.Grow)
-            return width;
-        // Icerik = cocuk kutular + metin + sprite dogal boyutu (standart HTML <img> davranisi).
-        float spW = (width <= 0f && sprite != null && sprite.LogicalWidth > 1) ? sprite.LogicalWidth : 0f;
-        float aw = MathF.Max(MathF.Max(width, spW), TextPreferredW());
-        if (layout == LayoutMode.None)
-            return aw;
-        float pad = padLeft + padRight;
-        // Dikey wrap: kolonlar yana dizilir — genislik = kolon max'lerinin toplami.
-        if (layout == LayoutMode.Vertical && overflowY == OverflowMode.Wrap)
-            return MathF.Max(aw, WrapContentCross(false) + pad);
-        if (layout == LayoutMode.Horizontal)
-        {
-            float sum = 0;
-            int n = 0;
-            for (var t = FirstChild; t != null; t = t.NextSibling)
-            {
-                var b = BoxOf(t);
-                if (b == null || b.ignoreLayout)
-                    continue;
-                n++;
-                if (b.grow <= 0)
-                    sum += b.OuterW(); // grow'lu cocuk olcume 0 girer (payini arrange verir)
-            }
-            return MathF.Max(aw, sum + pad + spacing * Math.Max(0, n - 1));
-        }
-        float mx = 0;
-        for (var t = FirstChild; t != null; t = t.NextSibling)
-        {
-            var b = BoxOf(t);
-            if (b == null || b.ignoreLayout)
-                continue;
-            mx = MathF.Max(mx, b.OuterW());
-        }
-        return MathF.Max(aw, mx + pad);
-    }
-
-    float ComputePreferredH()
-    {
-        if (overflowY != OverflowMode.Grow)
-            return height;
-        float spH = (height <= 0f && sprite != null && sprite.LogicalHeight > 1) ? sprite.LogicalHeight : 0f;
-        float ah = MathF.Max(MathF.Max(height, spH), TextPreferredH());
-        if (layout == LayoutMode.None)
-            return ah;
-        float pad = padTop + padBottom;
-        // Yatay wrap: satirlar alta dizilir — yukseklik = satir max'lerinin toplami.
-        if (layout == LayoutMode.Horizontal && overflowX == OverflowMode.Wrap)
-            return MathF.Max(ah, WrapContentCross(true) + pad);
-        if (layout == LayoutMode.Vertical)
-        {
-            float sum = 0;
-            int n = 0;
-            for (var t = FirstChild; t != null; t = t.NextSibling)
-            {
-                var b = BoxOf(t);
-                if (b == null || b.ignoreLayout)
-                    continue;
-                n++;
-                if (b.grow <= 0)
-                    sum += b.OuterH();
-            }
-            return MathF.Max(ah, sum + pad + spacing * Math.Max(0, n - 1));
-        }
-        float mx = 0;
-        for (var t = FirstChild; t != null; t = t.NextSibling)
-        {
-            var b = BoxOf(t);
-            if (b == null || b.ignoreLayout)
-                continue;
-            mx = MathF.Max(mx, b.OuterH());
-        }
-        return MathF.Max(ah, mx + pad);
-    }
-
-    // FP toleransi (dunya px): olcum/arrange ayni sayilari farkli yoldan uretince
-    // tam sigan satir ULP farkiyla sahte kirilmasin (metindeki fitEps'in kutu esi).
-    const float WrapEps = 0.01f;
-
-    // Wrap icerik olcumu: capraz eksen = satir max'lerinin toplami + satir arasi
-    // spacing. Ana eksen genisligi AUTHORED'dan okunur (stretch/grow'da nihai deger
-    // olcum aninda bilinmez — textWrap ile ayni bilinccli yaklasiklik); authored <= 0
-    // ise tek satir varsayilir. Kirilim kurali ArrangeWrapped taramasiyla birebir.
-    float WrapContentCross(bool horiz)
-    {
-        float availMain = horiz ? width - padLeft - padRight : height - padTop - padBottom;
-        if (availMain <= 0)
-            availMain = float.MaxValue;
-        float sum = 0, used = 0, lineCross = 0;
-        int n = 0, lines = 0;
-        for (var t = FirstChild; t != null; t = t.NextSibling)
-        {
-            var b = BoxOf(t);
-            if (b == null || b.ignoreLayout)
-                continue;
-            float main = horiz ? b.OuterW() : b.OuterH();
-            float add = (n > 0 ? spacing : 0) + main;
-            if (n > 0 && used + add > availMain + WrapEps)
-            {
-                sum += (lines++ > 0 ? spacing : 0) + lineCross;
-                used = 0;
-                n = 0;
-                lineCross = 0;
-                add = main;
-            }
-            used += add;
-            n++;
-            lineCross = MathF.Max(lineCross, horiz ? b.OuterH() : b.OuterW());
-        }
-        if (n > 0)
-            sum += (lines > 0 ? spacing : 0) + lineCross;
-        return sum;
-    }
-
-    // --- yerlestirme (arrange): yukaridan asagi ---
-
-    // Anchor yerlesimi: nokta anchor'da boyut = preferred, stretch'te span*parent + delta -
-    // margin (kenarlardan dusulur; min/max clamp'i kutuyu anchor araliginda sol/ust'e yaslar).
-    // transform pozisyonu = pivot noktasinin parent-lokal yeri (rect pivot etrafinda).
+    // Anchor yerlesimi (yalniz IgnoreLayout = true olan eski dekor kutulari icin).
     void PlaceInParent(LayoutBox parent)
     {
         float pw = parent._rw, ph = parent._rh;
@@ -606,7 +707,7 @@ public unsafe partial class LayoutBox : Node
         float w, x;
         if (anchorMin.x == anchorMax.x)
         {
-            w = PreferredW();
+            w = ClampW(width > 0f ? width : (sprite != null && sprite.LogicalWidth > 1 ? sprite.LogicalWidth : 0f));
             x = tlx + anchorMin.x * pw + anchoredPos.x;
         }
         else
@@ -618,7 +719,7 @@ public unsafe partial class LayoutBox : Node
         float h, y;
         if (anchorMin.y == anchorMax.y)
         {
-            h = PreferredH();
+            h = ClampH(height > 0f ? height : (sprite != null && sprite.LogicalHeight > 1 ? sprite.LogicalHeight : 0f));
             y = tly + anchorMin.y * ph + anchoredPos.y;
         }
         else
@@ -641,27 +742,6 @@ public unsafe partial class LayoutBox : Node
         Y = y;
     }
 
-    // Cozumde cocuga yazilan rect sonrasi: alt agaca yalniz GEREKINCE inilir.
-    // Cocuklar ebeveynin BOYUTUNA gore yerlesir (pozisyonuna degil): boyut ayni ve
-    // cocuk kirli degilse (invariant: alt agacta kirli varsa cocuk da kirli) alt
-    // agac zaten gecerli — tum agac relayout'u yalniz etkilenen dala iner.
-    void FinishChild(LayoutBox b, bool wasDirty, float oldW, float oldH)
-    {
-        b._parentBox = this;
-        b._dirty = false;
-        if (wasDirty || b._rw != oldW || b._rh != oldH)
-            b.ArrangeChildren();
-    }
-
-    void ArrangeChildren()
-    {
-        // Scroll ofseti: cocuklar bu kadar kaydirilir (yalniz Scroll ekseninde).
-        float offX = ScrollsX ? scrollOffset.x : 0f, offY = ScrollsY ? scrollOffset.y : 0f;
-        ArrangeChildrenCore(offX, offY);
-        if (ScrollsX || ScrollsY)
-            MeasureScrollContent(offX, offY);
-    }
-
     // Icerik olcusu = katilan cocuklarin sag/alt kenar max'i (margin dahil) + pad; ofset
     // geri eklenir (pozisyonlar kaydirilmis). Yalniz scroll kutusunda, cocuk basina 4 flop.
     void MeasureScrollContent(float offX, float offY)
@@ -673,278 +753,16 @@ public unsafe partial class LayoutBox : Node
             var b = BoxOf(t);
             if (b == null || b.ignoreLayout)
                 continue;
-            right = MathF.Max(right, b._placedX + (1f - b.pivot.x) * b._rw + b.margin.z);
-            bottom = MathF.Max(bottom, b._placedY + (1f - b.pivot.y) * b._rh + b.margin.w);
+            float mr = b._flex.Margin.Right.Unit == FlexUnit.Point ? b._flex.Margin.Right.Value : 0f;
+            float mb = b._flex.Margin.Bottom.Unit == FlexUnit.Point ? b._flex.Margin.Bottom.Value : 0f;
+            right = MathF.Max(right, b._placedX + (1f - b.pivot.x) * b._rw + mr);
+            bottom = MathF.Max(bottom, b._placedY + (1f - b.pivot.y) * b._rh + mb);
         }
-        float contentW = right - tlx + padRight + offX, contentH = bottom - tly + padBottom + offY;
+        float pr = _flex.Padding.Right.Unit == FlexUnit.Point ? _flex.Padding.Right.Value : 0f;
+        float pb = _flex.Padding.Bottom.Unit == FlexUnit.Point ? _flex.Padding.Bottom.Value : 0f;
+        float contentW = right - tlx + pr + offX, contentH = bottom - tly + pb + offY;
         _scrollMax = new Vec2(ScrollsX ? MathF.Max(0f, contentW - _rw) : 0f,
                               ScrollsY ? MathF.Max(0f, contentH - _rh) : 0f);
-    }
-
-    void ArrangeChildrenCore(float offX, float offY)
-    {
-        if (layout == LayoutMode.None)
-        {
-            for (var t = FirstChild; t != null; t = t.NextSibling)
-            {
-                var b = BoxOf(t);
-                if (b == null)
-                    continue;
-                bool wasDirty = b._dirty;
-                float ow = b._rw, oh = b._rh;
-                b.PlaceInParent(this);
-                if (!b.ignoreLayout && (offX != 0f || offY != 0f))
-                    b.SetPos(b._placedX - offX, b._placedY - offY); // dekor (ignoreLayout) kaymaz
-                FinishChild(b, wasDirty, ow, oh);
-            }
-            return;
-        }
-
-        bool horiz = layout == LayoutMode.Horizontal;
-
-        // Ana eksen Wrap ise satir dizimi ayri yol (grow bu modda yok sayilir).
-        if ((horiz ? overflowX : overflowY) == OverflowMode.Wrap)
-        {
-            ArrangeWrapped(horiz, offX, offY);
-            return;
-        }
-
-        // 1. gecis: sabit toplam (dis boyut = preferred + margin) + grow/shrink agirlik toplami.
-        float fixedSum = 0, growSum = 0, shrinkSum = 0;
-        int count = 0;
-        for (var t = FirstChild; t != null; t = t.NextSibling)
-        {
-            var b = BoxOf(t);
-            if (b == null || b.ignoreLayout)
-                continue;
-            count++;
-            if (b.grow > 0)
-                growSum += b.grow;
-            else
-            {
-                float pref = horiz ? b.PreferredW() : b.PreferredH();
-                fixedSum += pref + (horiz ? b.margin.x + b.margin.z : b.margin.y + b.margin.w);
-                shrinkSum += b.shrink * pref; // CSS: shrink agirligi = shrink * basis
-            }
-        }
-
-        float availMain = (horiz ? _rw - padLeft - padRight : _rh - padTop - padBottom)
-            - spacing * Math.Max(0, count - 1);
-        float leftover = MathF.Max(0, availMain - fixedSum);
-        // Tasma + shrink'li cocuk varsa: acik, shrink*pref agirligiyla dagitilir. Tasma yoksa
-        // maliyet bir kiyas. Min clamp'e takilan cocuk olursa (nadir) TEK ek tur: takilanlarin
-        // sabit kucultmesi dusulur, kalan acik serbest cocuklara k2 ile yeniden dagitilir
-        // (CSS freeze dongusunun 2 adimla kesilmis hali; 3+ kademeli takilma dagitilmaz).
-        float shrinkK = 0f, shrinkK2 = 0f;
-        if (shrinkSum > 0 && fixedSum > availMain)
-        {
-            float deficit = fixedSum - availMain;
-            shrinkK = shrinkK2 = deficit / shrinkSum;
-            float frozen = 0, freeW = 0;
-            for (var t = FirstChild; t != null; t = t.NextSibling)
-            {
-                var b = BoxOf(t);
-                if (b == null || b.ignoreLayout || b.grow > 0 || b.shrink <= 0)
-                    continue;
-                float pref = horiz ? b.PreferredW() : b.PreferredH();
-                float want = pref - shrinkK * b.shrink * pref;
-                float got = horiz ? b.ClampW(want) : b.ClampH(want);
-                if (got != want) frozen += pref - got;
-                else freeW += b.shrink * pref;
-            }
-            if (frozen > 0 && freeW > 0)
-                shrinkK2 = MathF.Max(0f, (deficit - frozen) / freeW);
-        }
-        float crossAvail = horiz ? _rh - padTop - padBottom : _rw - padLeft - padRight;
-        float tlx = -pivot.x * _rw - offX, tly = -pivot.y * _rh - offY; // scroll: tum cocuklar kayar
-        float cursor = horiz ? tlx + padLeft : tly + padTop;
-        // grow'lu cocuk kalan alani tuketir; yoksa justify grubu ana eksende dagitir.
-        float gap = spacing;
-        if (growSum <= 0)
-        {
-            JustifyOffsets(leftover, count, out float lead, out float extraGap);
-            cursor += lead;
-            gap += extraGap;
-        }
-
-        // 2. gecis: yerlestir (reverse: son cocuktan geriye).
-        for (var t = reverse ? LastChild : FirstChild;
-             t != null;
-             t = reverse ? t.PrevSibling : t.NextSibling)
-        {
-            var b = BoxOf(t);
-            if (b == null)
-                continue;
-            bool wasDirty = b._dirty;
-            float ow = b._rw, oh = b._rh;
-            if (b.ignoreLayout)
-            {
-                b.PlaceInParent(this); // dekor/arkaplan: grup disi, anchor'la yerlesir
-                FinishChild(b, wasDirty, ow, oh);
-                continue;
-            }
-
-            // Ana eksen margin'leri (mA = bas, mB = son), capraz margin'ler (mC0 = bas, mC1 = son).
-            float mA = horiz ? b.margin.x : b.margin.y, mB = horiz ? b.margin.z : b.margin.w;
-            float mC0 = horiz ? b.margin.y : b.margin.x, mC1 = horiz ? b.margin.w : b.margin.z;
-            float main;
-            if (b.grow > 0)
-                main = leftover * (b.grow / growSum) - mA - mB;
-            else
-            {
-                main = horiz ? b.PreferredW() : b.PreferredH();
-                if (shrinkK > 0f && b.shrink > 0f)
-                {
-                    // 1. tur sonucu clamp'e takiliyorsa o degerde donar; takilmayan k2 ile kuculur.
-                    float want = main - shrinkK * b.shrink * main;
-                    float got = horiz ? b.ClampW(want) : b.ClampH(want);
-                    main = got != want ? got : main - shrinkK2 * b.shrink * main;
-                }
-            }
-            main = horiz ? b.ClampW(main) : b.ClampH(main);
-            b.CrossPlacement(horiz, crossAvail - mC0 - mC1, alignChildren, out float cross, out float crossOff);
-
-            if (horiz)
-            {
-                b._rw = main;
-                b._rh = cross;
-                b.SetPos(cursor + mA + b.pivot.x * main, tly + padTop + mC0 + crossOff + b.pivot.y * cross);
-            }
-            else
-            {
-                b._rw = cross;
-                b._rh = main;
-                b.SetPos(tlx + padLeft + mC0 + crossOff + b.pivot.x * cross, cursor + mA + b.pivot.y * main);
-            }
-            cursor += mA + main + mB + gap;
-            FinishChild(b, wasDirty, ow, oh);
-        }
-    }
-
-    // Capraz eksen: boyut + hiza ofseti. alignSelf Auto -> parent'in alignChildren'i;
-    // Stretch -> capraz alan (margin dusulmus) clamp'li. avail = margin dusulmus capraz alan.
-    void CrossPlacement(bool horiz, float avail, LayoutAlign parentAlign, out float cross, out float off)
-    {
-        if (alignSelf == LayoutAlignSelf.Stretch)
-        {
-            cross = horiz ? ClampH(avail) : ClampW(avail);
-            off = 0;
-            return;
-        }
-        cross = horiz ? PreferredH() : PreferredW();
-        var a = alignSelf switch
-        {
-            LayoutAlignSelf.Start => LayoutAlign.Start,
-            LayoutAlignSelf.Center => LayoutAlign.Center,
-            LayoutAlignSelf.End => LayoutAlign.End,
-            _ => parentAlign,
-        };
-        off = a switch
-        {
-            LayoutAlign.Center => (avail - cross) * 0.5f,
-            LayoutAlign.End => avail - cross,
-            _ => 0,
-        };
-    }
-
-    // justifyChildren -> (ilk cocuk oncesi bosluk, her araliga eklenecek pay).
-    // leftover = ana eksende cocuklar + spacing sonrasi kalan alan (>= 0).
-    void JustifyOffsets(float leftover, int count, out float lead, out float extraGap)
-    {
-        lead = 0; extraGap = 0;
-        if (leftover <= 0 || count <= 0)
-            return;
-        switch (justifyChildren)
-        {
-            case LayoutJustify.Center: lead = leftover * 0.5f; break;
-            case LayoutJustify.End: lead = leftover; break;
-            case LayoutJustify.SpaceBetween:
-                if (count > 1) extraGap = leftover / (count - 1);
-                else lead = leftover * 0.5f; // tek cocuk: CSS gibi ortala
-                break;
-            case LayoutJustify.SpaceAround:
-                extraGap = leftover / count;
-                lead = extraGap * 0.5f;
-                break;
-            case LayoutJustify.SpaceEvenly:
-                extraGap = leftover / (count + 1);
-                lead = extraGap;
-                break;
-        }
-    }
-
-    // Wrap satir dizimi (greedy; metindeki NextLine'in kutu muadili): ana eksende
-    // sigmayan cocuk sonraki satira gecer, satir basina en az 1 uye (sonsuz dongu
-    // olmaz). Satir capraz olcusu = uyelerin max'i; alignChildren satir ICINDE
-    // hizalar (End ~ alt hizalama, baseline yaklasigi). grow yok sayilir (kelime
-    // kutulari icin anlamsiz; satir-ici pay dagitimi gerekirse 2. faz). reverse
-    // uyeleri ters siradan paketler. Satir arasi bosluk = spacing (CSS gap analogu).
-    void ArrangeWrapped(bool horiz, float offX, float offY)
-    {
-        float availMain = horiz ? _rw - padLeft - padRight : _rh - padTop - padBottom;
-        float tlx = -pivot.x * _rw - offX, tly = -pivot.y * _rh - offY;
-        float mainStart = horiz ? tlx + padLeft : tly + padTop;
-        float crossCursor = horiz ? tly + padTop : tlx + padLeft;
-
-        var node = reverse ? LastChild : FirstChild;
-        while (node != null)
-        {
-            // 1) satir tarama: uyeler + satir capraz olcusu (olcumle ayni kural).
-            float used = 0, lineCross = 0;
-            int n = 0;
-            var scan = node;
-            for (; scan != null; scan = reverse ? scan.PrevSibling : scan.NextSibling)
-            {
-                var b = BoxOf(scan);
-                if (b == null || b.ignoreLayout)
-                    continue;
-                float main = horiz ? b.OuterW() : b.OuterH();
-                float add = (n > 0 ? spacing : 0) + main;
-                if (n > 0 && used + add > availMain + WrapEps)
-                    break;
-                used += add;
-                n++;
-                lineCross = MathF.Max(lineCross, horiz ? b.OuterH() : b.OuterW());
-            }
-            // 2) yerlestirme: [node, scan) arasi; satir ici justify (CSS gibi satir bazli).
-            JustifyOffsets(MathF.Max(0, availMain - used), n, out float lead, out float extraGap);
-            float cursor = mainStart + lead;
-            float gap = spacing + extraGap;
-            for (var t = node; t != scan; t = reverse ? t.PrevSibling : t.NextSibling)
-            {
-                var b = BoxOf(t);
-                if (b == null)
-                    continue;
-                bool wasDirty = b._dirty;
-                float ow = b._rw, oh = b._rh;
-                if (b.ignoreLayout)
-                {
-                    b.PlaceInParent(this); // dekor/arkaplan: grup disi, anchor'la yerlesir
-                    FinishChild(b, wasDirty, ow, oh);
-                    continue;
-                }
-                float mA = horiz ? b.margin.x : b.margin.y, mB = horiz ? b.margin.z : b.margin.w;
-                float mC0 = horiz ? b.margin.y : b.margin.x, mC1 = horiz ? b.margin.w : b.margin.z;
-                float main = horiz ? b.PreferredW() : b.PreferredH(); // zaten clamp'li
-                b.CrossPlacement(horiz, lineCross - mC0 - mC1, alignChildren, out float cross, out float crossOff);
-                if (horiz)
-                {
-                    b._rw = main;
-                    b._rh = cross;
-                    b.SetPos(cursor + mA + b.pivot.x * main, crossCursor + mC0 + crossOff + b.pivot.y * cross);
-                }
-                else
-                {
-                    b._rw = cross;
-                    b._rh = main;
-                    b.SetPos(crossCursor + mC0 + crossOff + b.pivot.x * cross, cursor + mA + b.pivot.y * main);
-                }
-                cursor += mA + main + mB + gap;
-                FinishChild(b, wasDirty, ow, oh);
-            }
-            node = scan;
-            crossCursor += lineCross + spacing;
-        }
     }
 
     // Layout'a katilan cocuk kutu: gorunur ve yikilmamis LayoutBox.
@@ -1049,21 +867,25 @@ public unsafe partial class LayoutBox : Node
     bool HasShadow => shadowColor.a > 0;
     bool HasInnerShadow => innerShadowColor.a > 0 && innerShadowBlur > 0;
     bool HasLight => lightColor.a > 0 && lightWidth > 0 && lightHeight > 0;
+    bool HasShine => shineColor.a > 0 && shineHeight > 0f;
+    bool HasFillImage => fillImage != null && fillImageTint.a > 0;
 
     bool HasStyle
-        => sprite != null || fill.Visible || HasBorder || HasShadow || HasInnerShadow || HasLight;
+        => sprite != null || fill.Visible || HasFillImage || HasBorder || HasShadow || HasInnerShadow || HasShine || HasLight;
 
     // Kutu SDF parcalari icerigin yasadigi SAYFADAN orneklenir: metin varsa fontun
     // sayfasi, ikon varsa sprite'in sayfasi (atlas sayfalari UiPieces tasir), yoksa
     // DefaultFont — kutu + metin + ikon ayni texview'i paylasip tek instanced
     // draw'a merge olur. Hic sayfa yoksa lazy fallback dokusu.
-    UiAtlas PiecesAtlas(out Material mat)
+    UiAtlas PiecesAtlas(out Material mat) => PiecesAtlas(out mat, Effects);
+
+    UiAtlas PiecesAtlas(out Material mat, List<PixelEffect> fx)
     {
         // Metin ya da acik font adi yoksa fontu one alma: ikonlu kutu sprite sayfasiyla tek draw kalsin.
         var f = !string.IsNullOrEmpty(text) || !string.IsNullOrEmpty(font) ? Font : null;
         if (f?.Page != null && f.Page.HasPieces)
         {
-            mat = f.Material.ForBlend(BlendMode).ForEffects(Effects);
+            mat = f.Material.ForBlend(BlendMode).ForEffects(fx);
             return f.Pieces;
         }
         var page = sprite?.Page;
@@ -1072,16 +894,16 @@ public unsafe partial class LayoutBox : Node
             var baseMat = UiPieces.TexturedMaterial;
             baseMat.MainTexture = page;
             baseMat.Shader = UiPieces.UiShader;
-            mat = baseMat.ForBlend(BlendMode).ForEffects(Effects);
+            mat = baseMat.ForBlend(BlendMode).ForEffects(fx);
             return new UiAtlas(page, page.PiecesX, page.PiecesY);
         }
         f = UiPieces.DefaultFont;
         if (f?.Page != null && f.Page.HasPieces)
         {
-            mat = f.Material.ForBlend(BlendMode).ForEffects(Effects);
+            mat = f.Material.ForBlend(BlendMode).ForEffects(fx);
             return f.Pieces;
         }
-        mat = UiPieces.SharedMaterial.ForBlend(BlendMode).ForEffects(Effects);
+        mat = UiPieces.SharedMaterial.ForBlend(BlendMode).ForEffects(fx);
         return UiPieces.Fallback;
     }
 
@@ -1137,14 +959,19 @@ public unsafe partial class LayoutBox : Node
         _fxX0 = x0; _fxY1 = y1; _fxInvW = 1f / _rw; _fxInvH = 1f / _rh;
         _gcX0 = x0; _gcY0 = y0; _gcInvW = _fxInvW; _gcInvH = _fxInvH;
 
+        // Kutu geometri warp (Shear + Taper): yalniz kutu katmanlarina uygulanir, metin dik kalir (TextSkew ayri).
+        Mat4 bwm = wm;
+        ApplyWarp(ref bwm, x0, y0, x1, y1);
+        ResolveTail();
+
         if (HasShadow)
-            EmitShadow(queue, wm, x0, y0, x1, y1, layer); // ayni layer'da ilk = altta
+            EmitShadow(queue, bwm, x0, y0, x1, y1, layer); // ayni layer'da ilk = altta
 
         if (sprite != null)
         {
-            EncodeTextured(queue, in wm, x0, y0, x1, y1, layer);
+            EncodeTextured(queue, in bwm, x0, y0, x1, y1, layer);
             if (HasLight)
-                EmitLight(queue, wm, x0, y0, x1, layer);
+                EmitLight(queue, bwm, x0, y0, x1, layer);
             if (HasText)
                 EncodeText(queue, in wm, x0, y0, layer); // submit sirasi: kutunun ustunde
             return;
@@ -1154,14 +981,15 @@ public unsafe partial class LayoutBox : Node
         // Ic kutu (border'in ic kenari; border yoksa kutunun kendisi): dolgu + ic golge buraya.
         float ix0 = x0, iy0 = y0, ix1 = x1, iy1 = y1;
         float irTL = radiusTL, irTR = radiusTR, irBR = radiusBR, irBL = radiusBL;
+        float bl = 0f, bt = 0f, br = 0f, bb = 0f;
         if (HasBorder)
         {
             // Karsilikli kenarlarin toplami kutuya sigmali (CSS border cakisma kurali).
-            float bl = borderLeft, bt = borderTop, br = borderRight, bb = borderBottom;
+            bl = borderLeft; bt = borderTop; br = borderRight; bb = borderBottom;
             float sx = bl + br > _rw ? _rw / (bl + br) : 1f;
             float sy = bt + bb > _rh ? _rh / (bt + bb) : 1f;
             bl *= sx; br *= sx; bt *= sy; bb *= sy;
-            EmitLayer(queue, wm, x0, y0, x1, y1,
+            EmitLayer(queue, bwm, x0, y0, x1, y1,
                 radiusTL, radiusTR, radiusBR, radiusBL, bl, bt, br, bb, isBorder: true, layer);
             ix0 += bl; iy0 += bt; ix1 -= br; iy1 -= bb;
             irTL = MathF.Max(radiusTL - MathF.Max(bl, bt), 0);
@@ -1169,32 +997,248 @@ public unsafe partial class LayoutBox : Node
             irBR = MathF.Max(radiusBR - MathF.Max(br, bb), 0);
             irBL = MathF.Max(radiusBL - MathF.Max(bl, bb), 0);
         }
+        float tailInset = TailBorderInset(bl, bt, br, bb);
         if (hasFill)
         {
-            EmitLayer(queue, wm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, 0, 0, 0, 0, isBorder: false, layer);
+            EmitLayer(queue, bwm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, 0, 0, 0, 0, isBorder: false, layer,
+                tailInset: tailInset);
             if (fill.type == GradientType.Radial)
-                EmitRadial(queue, wm, ix0, iy0, ix1, iy1, fill.color, layer);
+                EmitRadial(queue, bwm, ix0, iy0, ix1, iy1, fill.color, layer);
         }
+        if (HasFillImage)
+            EmitFillImage(queue, in bwm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, layer);
         if (HasInnerShadow)
         {
             float b = innerShadowBlur;
-            EmitLayer(queue, wm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, b, b, b, b, isBorder: false, layer, innerBlur: b);
+            EmitLayer(queue, bwm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, b, b, b, b, isBorder: false, layer,
+                innerBlur: b, innerOffset: innerShadowOffset, tailInset: tailInset);
         }
+        if (HasShine)
+            EmitShine(queue, bwm, ix0, iy0, ix1, iy1, irTL, irTR, irBR, irBL, layer);
         if (HasLight)
-            EmitLight(queue, wm, x0, y0, x1, layer);
+            EmitLight(queue, bwm, x0, y0, x1, layer);
 
         if (HasText)
             EncodeText(queue, in wm, x0, y0, layer); // submit sirasi: kutunun ustunde
+    }
+
+    // Shear (yatay egim) ve Taper (2D projektif trapez homografisi): tek Mat4 — 0 ekstra vertex/draw/shader.
+    void ApplyWarp(ref Mat4 m, float x0, float y0, float x1, float y1)
+    {
+        float tTop = Math.Clamp(taper.x, 0f, 0.95f);
+        float tBot = Math.Clamp(taper.y, 0f, 0.95f);
+        bool hasShear = MathF.Abs(shear) > 1e-4f;
+        bool hasTaper = tTop > 1e-4f || tBot > 1e-4f;
+        if (!hasShear && !hasTaper)
+            return;
+        float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        if (hasShear)
+        {
+            float k = -MathF.Tan(Math.Clamp(shear, -75f, 75f) * (MathF.PI / 180f));
+            Mat4 s = default;
+            s.Identity();
+            s.m[4] = k;
+            s.m[12] = -k * cy;
+            Mat4.Multiply(ref m, ref s, out var r);
+            m = r;
+        }
+        if (hasTaper)
+        {
+            float hh = (y1 - y0) * 0.5f;
+            if (hh <= 0f)
+                return;
+            float invT = 1f / (1f - tTop), invB = 1f / (1f - tBot);
+            float wy = (invB - invT) / (2f * hh);
+            float w0 = 0.5f * (invT + invB) - wy * cy;
+            float yt = y0 * invT, yb = y1 * invB;
+            float yy = (yb - yt) / (2f * hh);
+            float y0c = 0.5f * (yt + yb) - yy * cy;
+            Mat4 tp = default;
+            tp.Identity();
+            tp.m[4] = cx * wy;
+            tp.m[5] = yy;
+            tp.m[7] = wy;
+            tp.m[12] = cx * (w0 - 1f);
+            tp.m[13] = y0c;
+            tp.m[15] = w0;
+            Mat4.Multiply(ref m, ref tp, out var r);
+            m = r;
+        }
+    }
+
+    // Konusma balonu kuyrugu (Tail) aktif durumu (Encode basinda cozulur; sifir alloc).
+    int _tailCorner = -1; // -1 = yok, 0=TL 1=TR 2=BR 3=BL
+    float _tailSc;        // dunya px / parca texel
+
+    void ResolveTail()
+    {
+        if (tail == TailCorner.None || tailSize <= 0f)
+        {
+            _tailCorner = -1;
+            _tailSc = 0f;
+            return;
+        }
+        _tailCorner = (int)tail - 1;
+        float maxH = MathF.Min(_rw, _rh);
+        float ts = MathF.Min(tailSize, maxH);
+        _tailSc = ts / UiPieces.TailHeight;
+    }
+
+    float TailBorderInset(float bl, float bt, float br, float bb) => _tailCorner switch
+    {
+        0 => MathF.Max(bl, bt),
+        1 => MathF.Max(br, bt),
+        2 => MathF.Max(br, bb),
+        3 => MathF.Max(bl, bb),
+        _ => 0f,
+    };
+
+    float TailIso(float inset) => MathF.Max(0.5f + inset / (_tailSc * UiPieces.TailSpread), 0.02f);
+    float TailVal(float px) => px / (_tailSc * UiPieces.TailSpread);
+    float TailMaxOut => (UiPieces.TailMargin + 4f) * _tailSc;
+
+    void TailExtents(float inset, float w, float h, float rAdjX, float rAdjY, out float cw, out float ch)
+    {
+        float sc = _tailSc;
+        cw = Math.Clamp((UiPieces.TailSize - UiPieces.TailMargin - UiPieces.TailWidth) * sc - inset, 0f, MathF.Max(w - rAdjX, 0f));
+        ch = Math.Clamp((UiPieces.TailSize - UiPieces.TailMargin) * sc - inset, 0f, MathF.Max(h - rAdjY, 0f));
+    }
+
+    void EmitTailQuad(RenderQueue q, Material mat, in Mat4 wm, in UiAtlas at,
+        float lx0, float ly0, float lx1, float ly1, float inset, float mOut, float cw, float ch,
+        Color c0, Color c1, bool gh, in Vec4 user, int layer)
+    {
+        int k = _tailCorner;
+        bool left = k == 0 || k == 3, top = k == 0 || k == 1;
+        float sc = _tailSc, M = UiPieces.TailMargin, ts = UiPieces.TailWidth * sc;
+        float sx = left ? 1f : -1f, sy = top ? 1f : -1f;
+        float ax = left ? lx0 : lx1, ay = top ? ly0 : ly1;
+        float tipX = ax - sx * (ts + inset), tipY = ay - sy * inset;
+        mOut = MathF.Min(mOut, TailMaxOut);
+        float xa = tipX - sx * mOut, xb = ax + sx * cw;
+        float ya = tipY - sy * mOut, yb = ay + sy * ch;
+        float qx0 = MathF.Min(xa, xb), qx1 = MathF.Max(xa, xb), qy0 = MathF.Min(ya, yb), qy1 = MathF.Max(ya, yb);
+        float texW = at.Tex.Width, texH = at.Tex.Height;
+        float tbx = at.X + UiPieces.TailX, tby = at.Y + UiPieces.TailY;
+        float U(float x) => (tbx + M + sx * (x - tipX) / sc) / texW;
+        float V(float y) => (tby + M + sy * (y - tipY) / sc) / texH;
+        // EmitQuad: v0 = alt kenar (qy1), v1 = ust kenar (qy0).
+        EmitQuad(q, mat, wm, qx0, qy0, qx1, qy1, U(qx0), V(qy1), U(qx1), V(qy0), c0, c1, gh, user, layer);
     }
 
     // Gloss: ust kenara asili, yatayda ortali radyal parlama (core UIBoxLight muadili; sprite yok, +4 quad).
     void EmitLight(RenderQueue q, Mat4 wm, float x0, float y0, float x1, int layer)
     {
         float w = MathF.Min(_rw * lightWidth, _rw);
-        float h = MathF.Min(lightHeight, _rh);
+        float rawH = lightHeightUnit == LightHeightUnit.Fraction ? lightHeight * _rh : lightHeight;
+        float h = Math.Clamp(rawH, 0f, _rh);
+        if (w <= 0f || h <= 0f)
+            return;
         float cx = (x0 + x1) * 0.5f + lightOffset.x;
         float top = y0 + lightOffset.y;
         EmitRadial(q, wm, cx - w * 0.5f, top, cx + w * 0.5f, top + h, lightColor, layer);
+    }
+
+    // Parlama bandi (core UIBoxShine muadili): ust veya alt kenardan iceri shineHeight * h
+    // boyunca soner, o kenarin koselerine kirpilir. Ayni sayfa/materyal -> 0 ekstra draw; ~6-8 quad.
+    void EmitShine(RenderQueue q, Mat4 wm, float x0, float y0, float x1, float y1,
+        float rtl, float rtr, float rbr, float rbl, int layer)
+    {
+        float w = x1 - x0, h = y1 - y0;
+        if (w <= 0f || h <= 0f || shineColor.a == 0)
+            return;
+        bool fromBottom = shineEdge == ShineEdge.Bottom;
+        if (fromBottom) { rtl = rbl; rtr = rbr; }
+        float hgt = Math.Clamp(shineHeight * h, 1f, h);
+        float k = 1f;
+        if (rtl + rtr > w) k = w / (rtl + rtr);
+        rtl = Math.Clamp(rtl * k, 0.75f, h);
+        rtr = Math.Clamp(rtr * k, 0.75f, h);
+
+        var at = PiecesAtlas(out var mat);
+        float texW = at.Tex.Width, texH = at.Tex.Height;
+        float ebx = at.X + UiPieces.CornerX, eby = at.Y + UiPieces.CornerY;
+        float R = UiPieces.CornerRadius, S = UiPieces.CornerSpread;
+        float EU(float px) => (ebx + px) / texW;
+        float EV(float py) => (eby + py) / texH;
+        float su0 = (at.X + UiPieces.SolidX + 8) / texW, su1 = (at.X + UiPieces.SolidX + 24) / texW;
+        float sv0 = (at.Y + UiPieces.SolidY + 24) / texH, sv1 = (at.Y + UiPieces.SolidY + 8) / texH;
+
+        Color top = shineColor;
+        Color bot = new(top.r, top.g, top.b, (byte)Math.Clamp((int)(top.a * Math.Clamp(shineEndAlpha, 0f, 1f) + 0.5f), 0, 255));
+        Color At(float y) => LerpC(top, bot, Math.Clamp((y - y0) / hgt, 0f, 1f));
+
+        void Quad(float ax0, float ay0, float ax1, float ay1,
+            float u0, float v0, float u1, float v1, Color c0, Color c1)
+        {
+            if (ax1 <= ax0 || ay1 <= ay0)
+                return;
+            if (fromBottom)
+                EmitQuad(q, mat, wm, ax0, y0 + y1 - ay1, ax1, y0 + y1 - ay0,
+                    u0, v1, u1, v0, c1, c0, false, default, layer);
+            else
+                EmitQuad(q, mat, wm, ax0, ay0, ax1, ay1,
+                    u0, v0, u1, v1, c0, c1, false, default, layer);
+        }
+
+        float yEnd = y0 + hgt;
+
+        // Kose hucreleri (bant radius'tan kisaysa yEnd'de kesilir).
+        void Cell(float cx0, float cx1, float r, bool farLeft)
+        {
+            float m = MathF.Min(AaOut, 0.4f * r);
+            float cy1 = MathF.Min(y0 + r, yEnd);
+            float pFar = (r + m) * R / r;
+            float pCut = (y0 + r - cy1) * R / r;
+            if (farLeft) cx0 -= m; else cx1 += m;
+            float uNear = EU(0f), uFar = EU(pFar);
+            float vFar = EV(pFar), vCut = EV(pCut);
+            Quad(cx0, y0 - m, cx1, cy1,
+                farLeft ? uFar : uNear, vCut, farLeft ? uNear : uFar, vFar,
+                At(y0 - m), At(cy1));
+        }
+        Cell(x0, x0 + rtl, rtl, true);
+        Cell(x1 - rtr, x1, rtr, false);
+
+        // Ust kenar AA seridi.
+        if (x1 - rtr > x0 + rtl)
+        {
+            float m = AaOut, qp = (S * 0.5f) / EdgeIn;
+            float yA = y0 - m, yB = MathF.Min(y0 + EdgeIn, yEnd);
+            float pyOut = MathF.Min(R + m * qp, 127f);
+            float pyIn = R - (yB - y0) * qp;
+            float uA = EU(0.35f), uB = EU(1.0f);
+            Quad(x0 + rtl, yA, x1 - rtr, yB, uA, EV(pyIn), uB, EV(pyOut), At(yA), At(yB));
+        }
+
+        // Yan kenar AA seritleri (bant kose radius'unun altina iniyorsa).
+        void VEdge(float ya, float xe, bool outLeft)
+        {
+            if (yEnd <= ya)
+                return;
+            float m = AaOut, inTh = EdgeIn, qp = (S * 0.5f) / EdgeIn;
+            float pxOut = MathF.Min(R + m * qp, 127f), pxIn = R - inTh * qp;
+            float vA = EV(0.35f), vB = EV(1.0f);
+            float xA = outLeft ? xe - m : xe - inTh, xB = outLeft ? xe + inTh : xe + m;
+            float uOut = EU(pxOut), uIn = EU(pxIn);
+            Quad(xA, ya, xB, yEnd, outLeft ? uOut : uIn, vA, outLeft ? uIn : uOut, vB, At(ya), At(yEnd));
+        }
+        VEdge(y0 + rtl, x0, true);
+        VEdge(y0 + rtr, x1, false);
+
+        // Ic dolgu (disjoint — cift blend yok).
+        void Solid(float ax0, float ay0, float ax1, float ay1)
+            => Quad(ax0, ay0, ax1, ay1, su0, sv0, su1, sv1, At(ay0), At(ay1));
+
+        float iy0 = MathF.Min(y0 + EdgeIn, yEnd);
+        float yCell = MathF.Min(y0 + MathF.Max(rtl, rtr), yEnd);
+        Solid(x0 + rtl, iy0, x1 - rtr, yCell);
+        if (y0 + rtl < yCell)
+            Solid(x0 + EdgeIn, y0 + rtl, x0 + rtl, yCell);
+        if (y0 + rtr < yCell)
+            Solid(x1 - rtr, y0 + rtr, x1 - EdgeIn, yCell);
+        if (yCell < yEnd)
+            Solid(x0 + EdgeIn, yCell, x1 - EdgeIn, yEnd);
     }
 
     const float AaOut = 2f;  // sekil disina tasan AA payi (dunya birimi)
@@ -1233,8 +1277,14 @@ public unsafe partial class LayoutBox : Node
     // (gercek gaussian blur iso-konturu davranisi). Partition EmitLayer'la ayni:
     // 4 kose hucresi (genis parca) + 4 kenar seridi (kesit, USER.x=0.5 tam rampa)
     // + ic dolgu. Ayni materyal — kutunun diger katmanlariyla ayni draw'a merge olur.
+    // ShadowOuterOnly gecici kesme durumu (yalniz EmitShadow sirasinda acik; sifir alloc).
+    bool _cutOn;
+    float _cutCx, _cutCy;
+    Vec4 _cutFxp;
+
     void EmitShadow(RenderQueue q, Mat4 wm, float x0, float y0, float x1, float y1, int layer)
     {
+        float bx0 = x0, by0 = y0, bx1 = x1, by1 = y1;
         float g = shadowGrow;
         x0 += shadowOffset.x - g; y0 += shadowOffset.y - g;
         x1 += shadowOffset.x + g; y1 += shadowOffset.y + g;
@@ -1252,69 +1302,108 @@ public unsafe partial class LayoutBox : Node
         if (rtl + rbl > h) k = MathF.Min(k, h / (rtl + rbl));
         if (rtr + rbr > h) k = MathF.Min(k, h / (rtr + rbr));
         rtl *= k; rtr *= k; rbr *= k; rbl *= k;
+        int tailK = _tailCorner;
+        float tlx = rtl, tly = rtl, trx = rtr, try_ = rtr, brx = rbr, bry = rbr, blx = rbl, bly = rbl;
 
-        var at = PiecesAtlas(out var mat);
-        float texW = at.Tex.Width, texH = at.Tex.Height;
-        float pbx = at.X + UiPieces.ShadowX, pby = at.Y + UiPieces.ShadowY;
-        float WR = UiPieces.ShadowRadius;
-        float ebx = at.X + UiPieces.CornerX, eby = at.Y + UiPieces.CornerY;
-        float R = UiPieces.CornerRadius, S = UiPieces.CornerSpread;
-        float CU(float px) => (pbx + px) / texW;
-        float CV(float py) => (pby + py) / texH;
-        float EU(float px) => (ebx + px) / texW;
-        float EV(float py) => (eby + py) / texH;
-        float su0 = (at.X + UiPieces.SolidX + 8) / texW, su1 = (at.X + UiPieces.SolidX + 24) / texW;
-        float sv0 = (at.Y + UiPieces.SolidY + 24) / texH, sv1 = (at.Y + UiPieces.SolidY + 8) / texH;
-        var col = shadowColor;
-
-        void Cell(float cx0, float cy0, float cx1, float cy1, float r, bool farLeft, bool farTop)
+        var at = PiecesAtlas(out var mat, null); // golge .fx zincirine girmez (shine golgeyi parlatmasin)
+        if (shadowOuterOnly)
         {
-            float pFar = MathF.Min((r + b) * WR / r, 127f);
-            if (farLeft) cx0 -= b; else cx1 += b;
-            if (farTop) cy0 -= b; else cy1 += b;
-            float uNear = CU(0f), uFar = CU(pFar);
-            float vNear = CV(0f), vFar = CV(pFar);
-            var user = new Vec4(b * WR / (r * UiPieces.ShadowSpread), 0.5f, 0f, 0f);
-            EmitQuad(q, mat, wm, cx0, cy0, cx1, cy1,
-                farLeft ? uFar : uNear, farTop ? vNear : vFar,
-                farLeft ? uNear : uFar, farTop ? vFar : vNear,
-                col, col, false, user, layer);
+            float bw = bx1 - bx0, bh = by1 - by0;
+            float crTL = radiusTL, crTR = radiusTR, crBR = radiusBR, crBL = radiusBL;
+            float ck = 1f;
+            if (crTL + crTR > bw) ck = MathF.Min(ck, bw / (crTL + crTR));
+            if (crBL + crBR > bw) ck = MathF.Min(ck, bw / (crBL + crBR));
+            if (crTL + crBL > bh) ck = MathF.Min(ck, bh / (crTL + crBL));
+            if (crTR + crBR > bh) ck = MathF.Min(ck, bh / (crTR + crBR));
+            crTL *= ck; crTR *= ck; crBR *= ck; crBL *= ck;
+            _cutOn = true;
+            _cutCx = (bx0 + bx1) * 0.5f;
+            _cutCy = (by0 + by1) * 0.5f;
+            _cutFxp = new Vec4(bw * 0.5f, bh * 0.5f,
+                UiPieces.PackRadiusPair(crTL, crTR),
+                UiPieces.PackRadiusPair(crBL, crBR));
+            mat = UiPieces.ShadowCutMaterialFor(at.Tex).ForBlend(BlendMode);
         }
-        Cell(x0, y0, x0 + rtl, y0 + rtl, rtl, true, true);
-        Cell(x1 - rtr, y0, x1, y0 + rtr, rtr, false, true);
-        Cell(x1 - rbr, y1 - rbr, x1, y1, rbr, false, false);
-        Cell(x0, y1 - rbl, x0 + rbl, y1, rbl, true, false);
-
-        // Kenar seritleri: keskin parcanin tam rampasi (56..120) ±b'ye gerilir;
-        // USER.x=0.5 -> smoothstep(0,1,v) = rampayi dogrudan gecir (gaussian-vari).
-        var eu = new Vec4(0.5f, 0f, 0f, 0f);
-        float pvOut = EV(R + S * 0.5f), pvIn = EV(R - S * 0.5f);
-        float puOut = EU(R + S * 0.5f), puIn = EU(R - S * 0.5f);
-        float uA = EU(0.35f), uB = EU(1.0f);
-        float vA = EV(0.35f), vB = EV(1.0f);
-        if (x1 - rtr > x0 + rtl)
+        try
         {
-            EmitQuad(q, mat, wm, x0 + rtl, y0 - b, x1 - rtr, y0 + b, uA, pvIn, uB, pvOut, col, col, false, eu, layer);
-            EmitQuad(q, mat, wm, x0 + rbl, y1 - b, x1 - rbr, y1 + b, uA, pvOut, uB, pvIn, col, col, false, eu, layer);
+            float texW = at.Tex.Width, texH = at.Tex.Height;
+            float pbx = at.X + UiPieces.ShadowX, pby = at.Y + UiPieces.ShadowY;
+            float WR = UiPieces.ShadowRadius;
+            float ebx = at.X + UiPieces.CornerX, eby = at.Y + UiPieces.CornerY;
+            float R = UiPieces.CornerRadius, S = UiPieces.CornerSpread;
+            float CU(float px) => (pbx + px) / texW;
+            float CV(float py) => (pby + py) / texH;
+            float EU(float px) => (ebx + px) / texW;
+            float EV(float py) => (eby + py) / texH;
+            float su0 = (at.X + UiPieces.SolidX + 8) / texW, su1 = (at.X + UiPieces.SolidX + 24) / texW;
+            float sv0 = (at.Y + UiPieces.SolidY + 24) / texH, sv1 = (at.Y + UiPieces.SolidY + 8) / texH;
+            var col = shadowColor;
+
+            void Cell(float cx0, float cy0, float cx1, float cy1, float r, bool farLeft, bool farTop)
+            {
+                float pFar = MathF.Min((r + b) * WR / r, 127f);
+                if (farLeft) cx0 -= b; else cx1 += b;
+                if (farTop) cy0 -= b; else cy1 += b;
+                float uNear = CU(0f), uFar = CU(pFar);
+                float vNear = CV(0f), vFar = CV(pFar);
+                var user = new Vec4(b * WR / (r * UiPieces.ShadowSpread), 0.5f, 0f, 0f);
+                EmitQuad(q, mat, wm, cx0, cy0, cx1, cy1,
+                    farLeft ? uFar : uNear, farTop ? vNear : vFar,
+                    farLeft ? uNear : uFar, farTop ? vFar : vNear,
+                    col, col, false, user, layer);
+            }
+            if (tailK >= 0)
+            {
+                float cw, ch;
+                switch (tailK)
+                {
+                    case 0: TailExtents(-g, w, h, rtr, rbl, out cw, out ch); tlx = cw; tly = ch; break;
+                    case 1: TailExtents(-g, w, h, rtl, rbr, out cw, out ch); trx = cw; try_ = ch; break;
+                    case 2: TailExtents(-g, w, h, rbl, rtr, out cw, out ch); brx = cw; bry = ch; break;
+                    default: TailExtents(-g, w, h, rbr, rtl, out cw, out ch); blx = cw; bly = ch; break;
+                }
+                EmitTailQuad(q, mat, in wm, in at, x0, y0, x1, y1, -g, b + g, cw, ch, col, col, false,
+                    new Vec4(TailVal(b), TailIso(-g), 0f, 0f), layer);
+            }
+            if (tailK != 0) Cell(x0, y0, x0 + rtl, y0 + rtl, rtl, true, true);
+            if (tailK != 1) Cell(x1 - rtr, y0, x1, y0 + rtr, rtr, false, true);
+            if (tailK != 2) Cell(x1 - rbr, y1 - rbr, x1, y1, rbr, false, false);
+            if (tailK != 3) Cell(x0, y1 - rbl, x0 + rbl, y1, rbl, true, false);
+
+            // Kenar seritleri: keskin parcanin tam rampasi (56..120) ±b'ye gerilir;
+            // USER.x=0.5 -> smoothstep(0,1,v) = rampayi dogrudan gecir (gaussian-vari).
+            var eu = new Vec4(0.5f, 0f, 0f, 0f);
+            float pvOut = EV(R + S * 0.5f), pvIn = EV(R - S * 0.5f);
+            float puOut = EU(R + S * 0.5f), puIn = EU(R - S * 0.5f);
+            float uA = EU(0.35f), uB = EU(1.0f);
+            float vA = EV(0.35f), vB = EV(1.0f);
+            if (x1 - trx > x0 + tlx)
+                EmitQuad(q, mat, wm, x0 + tlx, y0 - b, x1 - trx, y0 + b, uA, pvIn, uB, pvOut, col, col, false, eu, layer);
+            if (x1 - brx > x0 + blx)
+                EmitQuad(q, mat, wm, x0 + blx, y1 - b, x1 - brx, y1 + b, uA, pvOut, uB, pvIn, col, col, false, eu, layer);
+            if (y1 - bly > y0 + tly)
+                EmitQuad(q, mat, wm, x0 - b, y0 + tly, x0 + b, y1 - bly, puOut, vA, puIn, vB, col, col, false, eu, layer);
+            if (y1 - bry > y0 + try_)
+                EmitQuad(q, mat, wm, x1 - b, y0 + try_, x1 + b, y1 - bry, puIn, vA, puOut, vB, col, col, false, eu, layer);
+
+            // Ic dolgu (alpha 1 bolgesi): kenar seritlerinin ici, hucrelerle cakismadan.
+            float ix0 = x0 + b, ix1 = x1 - b, iy0 = y0 + b, iy1 = y1 - b;
+            if (ix1 <= ix0 || iy1 <= iy0)
+                return;
+            Span<float> rects = stackalloc float[InteriorRectsMax * 4];
+            int n = SolidInterior(rects, x0 + tlx, y0 + tly, x1 - trx, y0 + try_, x1 - brx, y1 - bry, x0 + blx, y1 - bly,
+                ix0, iy0, ix1, iy1);
+            for (int i = 0; i < n; i++)
+            {
+                float ax0 = rects[i * 4], ay0 = rects[i * 4 + 1], ax1 = rects[i * 4 + 2], ay1 = rects[i * 4 + 3];
+                if (ax1 <= ax0 || ay1 <= ay0)
+                    continue;
+                EmitQuad(q, mat, wm, ax0, ay0, ax1, ay1, su0, sv0, su1, sv1, col, col, false, default, layer);
+            }
         }
-        if (y1 - rbl > y0 + rtl)
-            EmitQuad(q, mat, wm, x0 - b, y0 + rtl, x0 + b, y1 - rbl, puOut, vA, puIn, vB, col, col, false, eu, layer);
-        if (y1 - rbr > y0 + rtr)
-            EmitQuad(q, mat, wm, x1 - b, y0 + rtr, x1 + b, y1 - rbr, puIn, vA, puOut, vB, col, col, false, eu, layer);
-
-        // Ic dolgu (alpha 1 bolgesi): kenar seritlerinin ici, hucrelerle cakismadan.
-        float ix0 = x0 + b, ix1 = x1 - b, iy0 = y0 + b, iy1 = y1 - b;
-        if (ix1 <= ix0 || iy1 <= iy0)
-            return;
-        Span<float> rects = stackalloc float[InteriorRectsMax * 4];
-        int n = SolidInterior(rects, x0 + rtl, y0 + rtl, x1 - rtr, y0 + rtr, x1 - rbr, y1 - rbr, x0 + rbl, y1 - rbl,
-            ix0, iy0, ix1, iy1);
-        for (int i = 0; i < n; i++)
+        finally
         {
-            float ax0 = rects[i * 4], ay0 = rects[i * 4 + 1], ax1 = rects[i * 4 + 2], ay1 = rects[i * 4 + 3];
-            if (ax1 <= ax0 || ay1 <= ay0)
-                continue;
-            EmitQuad(q, mat, wm, ax0, ay0, ax1, ay1, su0, sv0, su1, sv1, col, col, false, default, layer);
+            _cutOn = false;
         }
     }
 
@@ -1325,27 +1414,38 @@ public unsafe partial class LayoutBox : Node
     // innerShadowColor. Band derinligi b radius'u asarsa hucre max(r,b) ile kurulur
     // (gercek blur iso-konturu gibi yuvarlanir; kenar seritleriyle ortusme olmaz); kutunun
     // gercek kosesi hucre merkezli bir KESME dairesiyle yaklasik kirpilir (hata < ~0.7px).
+    // Bagimsiz border FX gecici override durumu (yalniz border EmitLayer sirasinda acik).
+    bool _fxOverrideOn;
+    Vec4 _fxOverride;
+
     void EmitLayer(RenderQueue q, Mat4 wm, float x0, float y0, float x1, float y1,
         float rtl, float rtr, float rbr, float rbl,
-        float ringL, float ringT, float ringR, float ringB, bool isBorder, int layer, float innerBlur = 0f)
+        float ringL, float ringT, float ringR, float ringB, bool isBorder, int layer,
+        float innerBlur = 0f, Vec2 innerOffset = default, float tailInset = 0f)
     {
         float w = x1 - x0, h = y1 - y0;
         if (w <= 0 || h <= 0)
             return;
         bool inner = innerBlur > 0f;
         bool ring = isBorder || inner;
+        int tailK = _tailCorner;
+        if (tailK == 0) rtl = 0f; else if (tailK == 1) rtr = 0f; else if (tailK == 2) rbr = 0f; else if (tailK == 3) rbl = 0f;
         if (!inner)
             BeginGradient(isBorder ? borderFill : fill);
         else
             EndGradient();
-        // Ic golge: gercek kose radius'lari kesme dairesi icin saklanir, hucre band kadar buyur.
+        // Ic golge: gercek kose radius'lari kesme dairesi icin saklanir, hucre en kalin bant kadar buyur.
         float ttl = rtl, ttr = rtr, tbr = rbr, tbl = rbl;
         if (inner)
         {
             float b = MathF.Min(innerBlur, MathF.Min(w, h) * 0.5f);
-            ringL = ringT = ringR = ringB = b;
-            rtl = MathF.Max(rtl, b); rtr = MathF.Max(rtr, b);
-            rbr = MathF.Max(rbr, b); rbl = MathF.Max(rbl, b);
+            float lim = b * 0.95f;
+            float ox = Math.Clamp(innerOffset.x, -lim, lim);
+            float oy = Math.Clamp(innerOffset.y, -lim, lim);
+            ringL = b + ox; ringR = b - ox; ringT = b + oy; ringB = b - oy;
+            float bm = MathF.Max(MathF.Max(ringL, ringR), MathF.Max(ringT, ringB));
+            rtl = MathF.Max(rtl, bm); rtr = MathF.Max(rtr, bm);
+            rbr = MathF.Max(rbr, bm); rbl = MathF.Max(rbl, bm);
         }
 
         // Radius sigdirma (CSS pair kurali) + parca haritalamasi icin minimum.
@@ -1358,147 +1458,173 @@ public unsafe partial class LayoutBox : Node
         rbr = MathF.Max(rbr * k, 0.75f); rbl = MathF.Max(rbl * k, 0.75f);
         ttl *= k; ttr *= k; tbr *= k; tbl *= k;
 
-        var at = PiecesAtlas(out var mat);
-        float texW = at.Tex.Width, texH = at.Tex.Height;
-        // Kose parcasi: dolgu = keskin parca; ring = genis bandli parca (ic kenar
-        // bandi parca araligina sigsin — border ~radius kalinligina kadar).
-        float pbx = at.X + (ring ? UiPieces.ShadowX : UiPieces.CornerX);
-        float pby = at.Y + (ring ? UiPieces.ShadowY : UiPieces.CornerY);
-        float pieceR = ring ? UiPieces.ShadowRadius : UiPieces.CornerRadius;
-        float pieceS = ring ? UiPieces.ShadowSpread : UiPieces.CornerSpread;
-        // Kenar seritleri hep keskin parcanin kesitinden orneklenir.
-        float ebx = at.X + UiPieces.CornerX, eby = at.Y + UiPieces.CornerY;
-        float R = UiPieces.CornerRadius, S = UiPieces.CornerSpread;
-
-        float CU(float px) => (pbx + px) / texW;
-        float CV(float py) => (pby + py) / texH;
-        float EU(float px) => (ebx + px) / texW;
-        float EV(float py) => (eby + py) / texH;
-        float su0 = (at.X + UiPieces.SolidX + 8) / texW, su1 = (at.X + UiPieces.SolidX + 24) / texW;
-        float sv0 = (at.Y + UiPieces.SolidY + 24) / texH, sv1 = (at.Y + UiPieces.SolidY + 8) / texH;
-        Color At(float c) => inner ? innerShadowColor : isBorder ? BorderAt(c) : FillAt(c);
-        bool gh = (isBorder ? borderFill : fill).IsHorizontal; // gradient ekseni
-
-        // Kose hucresi: parca koordinati merkezden (0) kutu kosesine dogru buyur;
-        // farLeft/farTop = kutu kosesinin hucre icindeki yonu. rTrue = kutunun gercek
-        // radius'u (yalniz ic golgede r'den kucuk olabilir).
-        void Cell(float cx0, float cy0, float cx1, float cy1, float r, bool farLeft, bool farTop, float bC, float rTrue)
+        bool customBorderFx = isBorder && _borderEffects != null && _borderEffects.Count > 0;
+        var at = customBorderFx ? PiecesAtlas(out var mat, _borderEffects) : PiecesAtlas(out mat);
+        if (customBorderFx) { _fxOverrideOn = true; _fxOverride = BorderFxParams; }
+        try
         {
-            if (ring && bC <= 0f)
-                return; // sifir kalinlikta ring: smoothstep carpimi yine de AA genisliginde iz birakir
-            bool cutCorner = inner && rTrue < r;
-            // Kesilen kosede hucre kutu sinirinda biter: dis pay kesme dairesinin icinde kalip boyanirdi.
-            float m = cutCorner ? 0f : MathF.Min(AaOut, 0.4f * r);
-            float pFar = (r + m) * pieceR / r;
-            if (farLeft) cx0 -= m; else cx1 += m;
-            if (farTop) cy0 -= m; else cy1 += m;
-            float uNear = CU(0f), uFar = CU(pFar);
-            float vNear = CV(0f), vFar = CV(pFar);
-            Vec4 user;
-            if (inner)
+            float texW = at.Tex.Width, texH = at.Tex.Height;
+            // Kose parcasi: dolgu = keskin parca; ring = genis bandli parca (ic kenar
+            // bandi parca araligina sigsin — border ~radius kalinligina kadar).
+            float pbx = at.X + (ring ? UiPieces.ShadowX : UiPieces.CornerX);
+            float pby = at.Y + (ring ? UiPieces.ShadowY : UiPieces.CornerY);
+            float pieceR = ring ? UiPieces.ShadowRadius : UiPieces.CornerRadius;
+            float pieceS = ring ? UiPieces.ShadowSpread : UiPieces.CornerSpread;
+            // Kenar seritleri hep keskin parcanin kesitinden orneklenir.
+            float ebx = at.X + UiPieces.CornerX, eby = at.Y + UiPieces.CornerY;
+            float R = UiPieces.CornerRadius, S = UiPieces.CornerSpread;
+
+            float CU(float px) => (pbx + px) / texW;
+            float CV(float py) => (pby + py) / texH;
+            float EU(float px) => (ebx + px) / texW;
+            float EV(float py) => (eby + py) / texH;
+            float su0 = (at.X + UiPieces.SolidX + 8) / texW, su1 = (at.X + UiPieces.SolidX + 24) / texW;
+            float sv0 = (at.Y + UiPieces.SolidY + 24) / texH, sv1 = (at.Y + UiPieces.SolidY + 8) / texH;
+            Color At(float c) => inner ? innerShadowColor : isBorder ? BorderAt(c) : FillAt(c);
+            bool gh = (isBorder ? borderFill : fill).IsHorizontal; // gradient ekseni
+
+            float tlx = rtl, tly = rtl, trx = rtr, try_ = rtr, brx = rbr, bry = rbr, blx = rbl, bly = rbl;
+            if (tailK >= 0)
             {
-                // v = 0.5 + t/(2r) (t = kenardan derinlik): band 0.5..0.5+b/(2r) smoothstep'le soner.
-                float s = bC / (4f * r);
-                float cut = 0.5f;
-                if (cutCorner)
+                float cw, ch, bC;
+                switch (tailK)
                 {
-                    // Gercek yayin hucre merkezine uzakligi: kenar ucu ile tepe noktasinin ortalamasi.
-                    float dEdge = MathF.Sqrt(r * r + (r - rTrue) * (r - rTrue));
-                    float dTip = MathF.Sqrt(2f) * r - rTrue * (MathF.Sqrt(2f) - 1f);
-                    float rc = 0.5f * (dEdge + dTip);
-                    cut = MathF.Max(0.5f + (pieceR - rc * pieceR / r) / pieceS, 0.02f);
+                    case 0: TailExtents(tailInset, w, h, rtr, rbl, out cw, out ch); tlx = cw; tly = ch; bC = inner ? 0.5f * (ringL + ringT) : MathF.Max(ringL, ringT); break;
+                    case 1: TailExtents(tailInset, w, h, rtl, rbr, out cw, out ch); trx = cw; try_ = ch; bC = inner ? 0.5f * (ringR + ringT) : MathF.Max(ringR, ringT); break;
+                    case 2: TailExtents(tailInset, w, h, rbl, rtr, out cw, out ch); brx = cw; bry = ch; bC = inner ? 0.5f * (ringR + ringB) : MathF.Max(ringR, ringB); break;
+                    default: TailExtents(tailInset, w, h, rbr, rtl, out cw, out ch); blx = cw; bly = ch; bC = inner ? 0.5f * (ringL + ringB) : MathF.Max(ringL, ringB); break;
                 }
-                user = new Vec4(s, cut, 0.5f + s, 0f);
+                if (!ring || bC > 0f)
+                {
+                    float cIso = TailIso(tailInset);
+                    Vec4 tu;
+                    if (inner) { float s = TailVal(bC) * 0.5f; tu = new Vec4(s, cIso, cIso + s, 0f); }
+                    else if (ring) tu = new Vec4(0f, cIso, MathF.Min(cIso + TailVal(bC), 0.98f), 0f);
+                    else tu = new Vec4(0f, cIso, 0f, 0f);
+                    EmitTailQuad(q, mat, in wm, in at, x0, y0, x1, y1, tailInset, AaOut + MathF.Max(0f, -tailInset), cw, ch,
+                        At(gh ? x0 : y0), At(gh ? x1 : y1), gh, in tu, layer);
+                }
             }
-            else
-                user = ring
-                    ? new Vec4(0f, 0.5f, MathF.Min(0.5f + bC * pieceR / (r * pieceS), 0.98f), 0f)
-                    : default;
-            EmitQuad(q, mat, wm, cx0, cy0, cx1, cy1,
-                farLeft ? uFar : uNear, farTop ? vNear : vFar,
-                farLeft ? uNear : uFar, farTop ? vFar : vNear,
-                At(gh ? cx0 : cy0), At(gh ? cx1 : cy1), gh, user, layer);
-        }
-        Cell(x0, y0, x0 + rtl, y0 + rtl, rtl, true, true, MathF.Max(ringL, ringT), ttl);
-        Cell(x1 - rtr, y0, x1, y0 + rtr, rtr, false, true, MathF.Max(ringR, ringT), ttr);
-        Cell(x1 - rbr, y1 - rbr, x1, y1, rbr, false, false, MathF.Max(ringR, ringB), tbr);
-        Cell(x0, y1 - rbl, x0 + rbl, y1, rbl, true, false, MathF.Max(ringL, ringB), tbl);
 
-        // Ring USER'i: border keskin ic kenar (z=c2); ic golge 0.5..c2 arasi yumusak band.
-        Vec4 RingUser(float c2)
-        {
-            if (!ring) return default;
-            if (!inner) return new Vec4(0f, 0.5f, c2, 0f);
-            float s = (c2 - 0.5f) * 0.5f;
-            return new Vec4(s, 0.5f, 0.5f + s, 0f);
-        }
+            // Kose hucresi: parca koordinati merkezden (0) kutu kosesine dogru buyur;
+            // farLeft/farTop = kutu kosesinin hucre icindeki yonu. rTrue = kutunun gercek
+            // radius'u (yalniz ic golgede r'den kucuk olabilir).
+            void Cell(float cx0, float cy0, float cx1, float cy1, float r, bool farLeft, bool farTop, float bC, float rTrue)
+            {
+                if (ring && bC <= 0f)
+                    return; // sifir kalinlikta ring: smoothstep carpimi yine de AA genisliginde iz birakir
+                bool cutCorner = inner && rTrue < r;
+                // Kesilen kosede hucre kutu sinirinda biter: dis pay kesme dairesinin icinde kalip boyanirdi.
+                float m = cutCorner ? 0f : MathF.Min(AaOut, 0.4f * r);
+                float pFar = (r + m) * pieceR / r;
+                if (farLeft) cx0 -= m; else cx1 += m;
+                if (farTop) cy0 -= m; else cy1 += m;
+                float uNear = CU(0f), uFar = CU(pFar);
+                float vNear = CV(0f), vFar = CV(pFar);
+                Vec4 user;
+                if (inner)
+                {
+                    // v = 0.5 + t/(2r) (t = kenardan derinlik): band 0.5..0.5+b/(2r) smoothstep'le soner.
+                    float s = bC / (4f * r);
+                    float cut = 0.5f;
+                    if (cutCorner)
+                    {
+                        // Gercek yayin hucre merkezine uzakligi: kenar ucu ile tepe noktasinin ortalamasi.
+                        float dEdge = MathF.Sqrt(r * r + (r - rTrue) * (r - rTrue));
+                        float dTip = MathF.Sqrt(2f) * r - rTrue * (MathF.Sqrt(2f) - 1f);
+                        float rc = 0.5f * (dEdge + dTip);
+                        cut = MathF.Max(0.5f + (pieceR - rc * pieceR / r) / pieceS, 0.02f);
+                    }
+                    user = new Vec4(s, cut, 0.5f + s, 0f);
+                }
+                else
+                    user = ring
+                        ? new Vec4(0f, 0.5f, MathF.Min(0.5f + bC * pieceR / (r * pieceS), 0.98f), 0f)
+                        : default;
+                EmitQuad(q, mat, wm, cx0, cy0, cx1, cy1,
+                    farLeft ? uFar : uNear, farTop ? vNear : vFar,
+                    farLeft ? uNear : uFar, farTop ? vFar : vNear,
+                    At(gh ? cx0 : cy0), At(gh ? cx1 : cy1), gh, user, layer);
+            }
+            if (tailK != 0) Cell(x0, y0, x0 + rtl, y0 + rtl, rtl, true, true, inner ? 0.5f * (ringL + ringT) : MathF.Max(ringL, ringT), ttl);
+            if (tailK != 1) Cell(x1 - rtr, y0, x1, y0 + rtr, rtr, false, true, inner ? 0.5f * (ringR + ringT) : MathF.Max(ringR, ringT), ttr);
+            if (tailK != 2) Cell(x1 - rbr, y1 - rbr, x1, y1, rbr, false, false, inner ? 0.5f * (ringR + ringB) : MathF.Max(ringR, ringB), tbr);
+            if (tailK != 3) Cell(x0, y1 - rbl, x0 + rbl, y1, rbl, true, false, inner ? 0.5f * (ringL + ringB) : MathF.Max(ringL, ringB), tbl);
 
-        // Yatay kenar seridi: parca kesiti (sutun x~0.7px, d≈y) dikeyde falloff.
-        void HEdge(float xa, float xb, float ye, bool outUp, float b)
-        {
-            if (xb <= xa || (ring && b <= 0f))
+            // Ring USER'i: border keskin ic kenar (z=c2); ic golge 0.5..c2 arasi yumusak band.
+            Vec4 RingUser(float c2)
+            {
+                if (!ring) return default;
+                if (!inner) return new Vec4(0f, 0.5f, c2, 0f);
+                float s = (c2 - 0.5f) * 0.5f;
+                return new Vec4(s, 0.5f, 0.5f + s, 0f);
+            }
+
+            // Yatay kenar seridi: parca kesiti (sutun x~0.7px, d≈y) dikeyde falloff.
+            void HEdge(float xa, float xb, float ye, bool outUp, float b)
+            {
+                if (xb <= xa || (ring && b <= 0f))
+                    return;
+                float m = AaOut, inTh, qp, c2 = 0f;
+                if (ring) { inTh = b + m; qp = (S * 0.5f) / (m + b); c2 = 0.5f + b * qp / S; }
+                else { inTh = EdgeIn; qp = (S * 0.5f) / EdgeIn; }
+                float pyOut = MathF.Min(R + m * qp, 127f);
+                float pyIn = R - inTh * qp; // dolguda deger tam 1'e iner (ic dolguyla dikissiz)
+                float uA = EU(0.35f), uB = EU(1.0f);
+                float yA = outUp ? ye - m : ye - inTh;
+                float yB = outUp ? ye + inTh : ye + m;
+                float vOut = EV(pyOut), vIn = EV(pyIn);
+                float v0 = outUp ? vIn : vOut, v1 = outUp ? vOut : vIn;
+                var user = RingUser(c2);
+                EmitQuad(q, mat, wm, xa, yA, xb, yB, uA, v0, uB, v1, At(gh ? xa : yA), At(gh ? xb : yB), gh, user, layer);
+            }
+            // Dikey kenar seridi: ayni kesit satirdan (y~0.7px, d≈x) yatay falloff.
+            void VEdge(float ya, float yb, float xe, bool outLeft, float b)
+            {
+                if (yb <= ya || (ring && b <= 0f))
+                    return;
+                float m = AaOut, inTh, qp, c2 = 0f;
+                if (ring) { inTh = b + m; qp = (S * 0.5f) / (m + b); c2 = 0.5f + b * qp / S; }
+                else { inTh = EdgeIn; qp = (S * 0.5f) / EdgeIn; }
+                float pxOut = MathF.Min(R + m * qp, 127f);
+                float pxIn = R - inTh * qp;
+                float vA = EV(0.35f), vB = EV(1.0f);
+                float xA = outLeft ? xe - m : xe - inTh;
+                float xB = outLeft ? xe + inTh : xe + m;
+                float uOut = EU(pxOut), uIn = EU(pxIn);
+                float u0 = outLeft ? uOut : uIn, u1 = outLeft ? uIn : uOut;
+                var user = RingUser(c2);
+                EmitQuad(q, mat, wm, xA, ya, xB, yb, u0, vA, u1, vB, At(gh ? xA : ya), At(gh ? xB : yb), gh, user, layer);
+            }
+            HEdge(x0 + tlx, x1 - trx, y0, true, ringT);
+            HEdge(x0 + blx, x1 - brx, y1, false, ringB);
+            VEdge(y0 + tly, y1 - bly, x0, true, ringL);
+            VEdge(y0 + try_, y1 - bry, x1, false, ringR);
+
+            if (ring)
                 return;
-            float m = AaOut, inTh, qp, c2 = 0f;
-            if (ring) { inTh = b + m; qp = (S * 0.5f) / (m + b); c2 = 0.5f + b * qp / S; }
-            else { inTh = EdgeIn; qp = (S * 0.5f) / EdgeIn; }
-            float pyOut = MathF.Min(R + m * qp, 127f);
-            float pyIn = R - inTh * qp; // dolguda deger tam 1'e iner (ic dolguyla dikissiz)
-            float uA = EU(0.35f), uB = EU(1.0f);
-            float yA = outUp ? ye - m : ye - inTh;
-            float yB = outUp ? ye + inTh : ye + m;
-            float vOut = EV(pyOut), vIn = EV(pyIn);
-            float v0 = outUp ? vIn : vOut, v1 = outUp ? vOut : vIn;
-            var user = RingUser(c2);
-            EmitQuad(q, mat, wm, xa, yA, xb, yB, uA, v0, uB, v1, At(gh ? xa : yA), At(gh ? xb : yB), gh, user, layer);
-        }
-        // Dikey kenar seridi: ayni kesit satirdan (y~0.7px, d≈x) yatay falloff.
-        void VEdge(float ya, float yb, float xe, bool outLeft, float b)
-        {
-            if (yb <= ya || (ring && b <= 0f))
+
+            // Ic dolgu: kenar seritlerinin ici, kose hucreleriyle cakismadan. Hucre ic
+            // kenarlari hucrelerle AYNI ifadeyle (x0 + tlx vb.) uretilir — bit-esit dikis.
+            float ix0 = x0 + EdgeIn, ix1 = x1 - EdgeIn, iy0 = y0 + EdgeIn, iy1 = y1 - EdgeIn;
+            if (ix1 <= ix0 || iy1 <= iy0)
                 return;
-            float m = AaOut, inTh, qp, c2 = 0f;
-            if (ring) { inTh = b + m; qp = (S * 0.5f) / (m + b); c2 = 0.5f + b * qp / S; }
-            else { inTh = EdgeIn; qp = (S * 0.5f) / EdgeIn; }
-            float pxOut = MathF.Min(R + m * qp, 127f);
-            float pxIn = R - inTh * qp;
-            float vA = EV(0.35f), vB = EV(1.0f);
-            float xA = outLeft ? xe - m : xe - inTh;
-            float xB = outLeft ? xe + inTh : xe + m;
-            float uOut = EU(pxOut), uIn = EU(pxIn);
-            float u0 = outLeft ? uOut : uIn, u1 = outLeft ? uIn : uOut;
-            var user = RingUser(c2);
-            EmitQuad(q, mat, wm, xA, ya, xB, yb, u0, vA, u1, vB, At(gh ? xA : ya), At(gh ? xB : yb), gh, user, layer);
+            Span<float> rects = stackalloc float[InteriorRectsMax * 4];
+            int n = SolidInterior(rects, x0 + tlx, y0 + tly, x1 - trx, y0 + try_, x1 - brx, y1 - bry, x0 + blx, y1 - bly,
+                ix0, iy0, ix1, iy1);
+            for (int i = 0; i < n; i++)
+            {
+                float ax0 = rects[i * 4], ay0 = rects[i * 4 + 1], ax1 = rects[i * 4 + 2], ay1 = rects[i * 4 + 3];
+                if (ax1 <= ax0 || ay1 <= ay0)
+                    continue;
+                EmitQuad(q, mat, wm, ax0, ay0, ax1, ay1, su0, sv0, su1, sv1, At(gh ? ax0 : ay0), At(gh ? ax1 : ay1), gh, default, layer);
+            }
         }
-        HEdge(x0 + rtl, x1 - rtr, y0, true, ringT);
-        HEdge(x0 + rbl, x1 - rbr, y1, false, ringB);
-        VEdge(y0 + rtl, y1 - rbl, x0, true, ringL);
-        VEdge(y0 + rtr, y1 - rbr, x1, false, ringR);
-
-        if (ring)
+        finally
         {
+            _fxOverrideOn = false;
             EndGradient();
-            return;
         }
-
-        // Ic dolgu: kenar seritlerinin ici, kose hucreleriyle cakismadan. Hucre ic
-        // kenarlari hucrelerle AYNI ifadeyle (x0 + rtl vb.) uretilir — bit-esit dikis.
-        float ix0 = x0 + EdgeIn, ix1 = x1 - EdgeIn, iy0 = y0 + EdgeIn, iy1 = y1 - EdgeIn;
-        if (ix1 <= ix0 || iy1 <= iy0)
-        {
-            EndGradient();
-            return;
-        }
-        Span<float> rects = stackalloc float[InteriorRectsMax * 4];
-        int n = SolidInterior(rects, x0 + rtl, y0 + rtl, x1 - rtr, y0 + rtr, x1 - rbr, y1 - rbr, x0 + rbl, y1 - rbl,
-            ix0, iy0, ix1, iy1);
-        for (int i = 0; i < n; i++)
-        {
-            float ax0 = rects[i * 4], ay0 = rects[i * 4 + 1], ax1 = rects[i * 4 + 2], ay1 = rects[i * 4 + 3];
-            if (ax1 <= ax0 || ay1 <= ay0)
-                continue;
-            EmitQuad(q, mat, wm, ax0, ay0, ax1, ay1, su0, sv0, su1, sv1, At(gh ? ax0 : ay0), At(gh ? ax1 : ay1), gh, default, layer);
-        }
-        EndGradient();
     }
 
     // Kose hucreleri disinda kalan ic alan: ust bant (+kose altlari), orta, alt bant.
@@ -1541,30 +1667,156 @@ public unsafe partial class LayoutBox : Node
     // basina degil kutu bandina gore — desen uzerinde surekli gecis).
     const int TileCap = 256; // Tile modunda en fazla quad; asarsa karo buyutulur
 
+    static SpriteSpace BuildSpriteSpace(Sprite s, bool flipX, bool flipY)
+    {
+        var sp = new SpriteSpace
+        {
+            LW = Math.Max(1, s.LogicalWidth), LH = Math.Max(1, s.LogicalHeight),
+            U0 = 0f, US = 1f, V0 = 0f, VS = 1f,
+        };
+        if (s.IsRegion)
+        {
+            sp.U0 = s.U0; sp.US = s.U1 - s.U0;
+            sp.V0 = s.V0; sp.VS = s.V1 - s.V0;
+            sp.TX = s.OffX; sp.TY = s.OffY; sp.TW = Math.Max(1, s.W); sp.TH = Math.Max(1, s.H);
+        }
+        else { sp.TX = 0; sp.TY = 0; sp.TW = sp.LW; sp.TH = sp.LH; }
+        sp.FlipX = flipX; sp.FlipY = flipY;
+        if (flipX) sp.TX = sp.LW - sp.TX - sp.TW;
+        if (flipY) sp.TY = sp.LH - sp.TY - sp.TH;
+        return sp;
+    }
+
+    // Gorsel dolgu (Image Fill): kutunun ic dikdortgenine (border ici) yerlesir, yuvarlak koselere
+    // tek-doku ImageClipShader ile kirpilir (2. texture sample YOK; duz kosede normal UiShader).
+    void EmitFillImage(RenderQueue q, in Mat4 world, float x0, float y0, float x1, float y1,
+        float rtl, float rtr, float rbr, float rbl, int layer)
+    {
+        var tex = fillImage?.Page;
+        float w = x1 - x0, h = y1 - y0;
+        if (tex == null || w <= 0f || h <= 0f || fillImageTint.a == 0)
+            return;
+
+        var sp = BuildSpriteSpace(fillImage, false, false);
+        bool rounded = rtl > 0f || rtr > 0f || rbr > 0f || rbl > 0f;
+        Material mat;
+        if (rounded)
+        {
+            float ck = 1f;
+            if (rtl + rtr > w) ck = MathF.Min(ck, w / (rtl + rtr));
+            if (rbl + rbr > w) ck = MathF.Min(ck, w / (rbl + rbr));
+            if (rtl + rbl > h) ck = MathF.Min(ck, h / (rtl + rbl));
+            if (rtr + rbr > h) ck = MathF.Min(ck, h / (rtr + rbr));
+            rtl *= ck; rtr *= ck; rbr *= ck; rbl *= ck;
+            _cutOn = true;
+            _cutCx = (x0 + x1) * 0.5f;
+            _cutCy = (y0 + y1) * 0.5f;
+            _cutFxp = new Vec4(w * 0.5f, h * 0.5f,
+                UiPieces.PackRadiusPair(rtl, rtr),
+                UiPieces.PackRadiusPair(rbl, rbr));
+            mat = UiPieces.ImageClipMaterialFor(tex).ForBlend(BlendMode);
+        }
+        else
+        {
+            var baseMat = UiPieces.TexturedMaterial;
+            baseMat.MainTexture = tex;
+            baseMat.Shader = UiPieces.UiShader;
+            mat = baseMat.ForBlend(BlendMode).ForEffects(Effects);
+        }
+
+        EndGradient();
+        var col = fillImageTint;
+        var user = UiPieces.TexturedUser;
+        float tw = sp.LW, th = sp.LH;
+        try
+        {
+            if (fillImageMode == ImageFillMode.Tile)
+            {
+                float sx = fillImageSize.x > 0f ? fillImageSize.x : 1f;
+                float sy = fillImageSize.y > 0f ? fillImageSize.y : sx;
+                float tileW = MathF.Max(1f, tw * sx), tileH = MathF.Max(1f, th * sy);
+                int nx = (int)MathF.Ceiling(w / tileW) + 1, ny = (int)MathF.Ceiling(h / tileH) + 1;
+                if (nx * ny > TileCap)
+                {
+                    float sc = MathF.Sqrt((float)(nx * ny) / TileCap);
+                    tileW *= sc; tileH *= sc;
+                }
+                float ox = fillImageOffset.x % tileW; if (ox > 0f) ox -= tileW;
+                float oy = fillImageOffset.y % tileH; if (oy > 0f) oy -= tileH;
+                for (float ty = y0 + oy; ty < y1; ty += tileH)
+                    for (float tx = x0 + ox; tx < x1; tx += tileW)
+                        EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, tx, ty, tx + tileW, ty + tileH,
+                            x0, y0, x1, y1, col, col, false, user, layer);
+                return;
+            }
+
+            float dw, dh;
+            switch (fillImageMode)
+            {
+                case ImageFillMode.Stretch:
+                    EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, x0, y0, x1, y1,
+                        x0, y0, x1, y1, col, col, false, user, layer);
+                    return;
+                case ImageFillMode.Contain:
+                {
+                    float k = MathF.Min(w / tw, h / th);
+                    dw = tw * k; dh = th * k;
+                    break;
+                }
+                case ImageFillMode.Custom:
+                {
+                    float sx = fillImageSize.x, sy = fillImageSize.y;
+                    if (sx > 0f && sy > 0f) { dw = w * sx; dh = h * sy; }
+                    else if (sx > 0f) { dw = w * sx; dh = dw * (th / tw); }
+                    else if (sy > 0f) { dh = h * sy; dw = dh * (tw / th); }
+                    else { dw = tw; dh = th; }
+                    break;
+                }
+                default: // Cover
+                {
+                    float k = MathF.Max(w / tw, h / th);
+                    dw = tw * k; dh = th * k;
+                    break;
+                }
+            }
+            float dx0 = x0 + (w - dw) * (fillImagePosition.x + 0.5f) + fillImageOffset.x;
+            float dy0 = y0 + (h - dh) * (fillImagePosition.y + 0.5f) + fillImageOffset.y;
+            EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, dx0, dy0, dx0 + dw, dy0 + dh,
+                x0, y0, x1, y1, col, col, false, user, layer);
+        }
+        finally
+        {
+            _cutOn = false;
+        }
+    }
+
     void EncodeTextured(RenderQueue q, in Mat4 world, float x0, float y0, float x1, float y1, int layer)
     {
         var tex = sprite.Page;
         if (tex == null)
             return;
-        // Mantiksal sprite uzayi (texel, y asagi, 0..LW x 0..LH) ve icinde pikselleri olan TRIM kutusu.
-        // Atlas trim'i seffaf kenarlari sayfaya koymaz: bolge (uu0..) yalniz trim kutusunu kaplar; her
-        // yerlesim modu once mantiksal dikdortgeni hedefe esler, sonra EmitSpriteCell trim'le keser.
-        var sp = new SpriteSpace
+        float cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+        if (spriteFillMethod != SpriteFillMethod.None)
         {
-            LW = Math.Max(1, sprite.LogicalWidth), LH = Math.Max(1, sprite.LogicalHeight),
-            U0 = 0f, US = 1f, V0 = 0f, VS = 1f,
-        };
-        if (sprite.IsRegion)
-        {
-            sp.U0 = sprite.U0; sp.US = sprite.U1 - sprite.U0;
-            sp.V0 = sprite.V0; sp.VS = sprite.V1 - sprite.V0;
-            sp.TX = sprite.OffX; sp.TY = sprite.OffY; sp.TW = Math.Max(1, sprite.W); sp.TH = Math.Max(1, sprite.H);
+            float amt = Math.Clamp(spriteFillAmount, 0f, 1f);
+            if (amt <= 0f)
+                return;
+            if (amt < 1f)
+            {
+                if (spriteFillMethod == SpriteFillMethod.Horizontal)
+                {
+                    float fw = (x1 - x0) * amt;
+                    if (spriteFillFromEnd) cx0 = x1 - fw; else cx1 = x0 + fw;
+                }
+                else
+                {
+                    // Y-down uzayda baslangic = alt kenar (y1).
+                    float fh = (y1 - y0) * amt;
+                    if (spriteFillFromEnd) cy1 = y0 + fh; else cy0 = y1 - fh;
+                }
+            }
         }
-        else { sp.TX = 0; sp.TY = 0; sp.TW = sp.LW; sp.TH = sp.LH; }
-        // Flip = mantiksal uzayi aynala: trim kutusu karsi kenara tasinir, uv EmitSpriteCell'de ters okunur.
-        sp.FlipX = spriteFlipX; sp.FlipY = spriteFlipY;
-        if (spriteFlipX) sp.TX = sp.LW - sp.TX - sp.TW;
-        if (spriteFlipY) sp.TY = sp.LH - sp.TY - sp.TH;
+        var sp = BuildSpriteSpace(sprite, spriteFlipX, spriteFlipY);
         var baseMat = UiPieces.TexturedMaterial;
         baseMat.MainTexture = tex; // TexView DrawMesh aninda yakalanir (paylasilan materyal deseni)
         baseMat.Shader = UiPieces.UiShader; // varyantlar ForBlend/ForEffects'te tabandan kopyalanir
@@ -1580,14 +1832,14 @@ public unsafe partial class LayoutBox : Node
 
         if (spriteFit != SpriteFit.Stretch)
         {
-            EncodeFitted(q, in world, x0, y0, x1, y1, in sp, mat, in user, cTop, cBot, gh, layer);
+            EncodeFitted(q, in world, x0, y0, x1, y1, cx0, cy0, cx1, cy1, in sp, mat, in user, cTop, cBot, gh, layer);
             EndGradient();
             return;
         }
 
         if (!sprite.HasBorder)
         {
-            EmitSpriteCell(q, mat, world, in sp, 0f, 0f, sp.LW, sp.LH, x0, y0, x1, y1, x0, y0, x1, y1, cTop, cBot, gh, user, layer);
+            EmitSpriteCell(q, mat, world, in sp, 0f, 0f, sp.LW, sp.LH, x0, y0, x1, y1, cx0, cy0, cx1, cy1, cTop, cBot, gh, user, layer);
             EndGradient();
             return;
         }
@@ -1609,10 +1861,14 @@ public unsafe partial class LayoutBox : Node
         Span<float> lys = stackalloc float[4] { 0f, ly1, ly2, sp.LH };
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 3; c++)
+            {
+                if (!spriteFillCenter && r == 1 && c == 1)
+                    continue;
                 EmitSpriteCell(q, mat, world, in sp, lxs[c], lys[r], lxs[c + 1], lys[r + 1],
-                    xs[c], ys[r], xs[c + 1], ys[r + 1], x0, y0, x1, y1,
+                    xs[c], ys[r], xs[c + 1], ys[r + 1], cx0, cy0, cx1, cy1,
                     tinted ? FillAt(gh ? xs[c] : ys[r]) : Color.White,
                     tinted ? FillAt(gh ? xs[c + 1] : ys[r + 1]) : Color.White, gh, user, layer);
+            }
         EndGradient();
     }
 
@@ -1657,6 +1913,7 @@ public unsafe partial class LayoutBox : Node
     // Contain/Cover/Tile yerlesimi (9-slice yok). Oran sprite'in MANTIKSAL boyutundan; hedef dikdortgen
     // kutuyla (Cover/Tile) ve trim'le EmitSpriteCell'de kesilir.
     void EncodeFitted(RenderQueue q, in Mat4 world, float x0, float y0, float x1, float y1,
+        float cx0, float cy0, float cx1, float cy1,
         in SpriteSpace sp, Material mat, in Vec4 user, Color cTop, Color cBot, bool gh, int layer)
     {
         float w = x1 - x0, h = y1 - y0;
@@ -1668,7 +1925,7 @@ public unsafe partial class LayoutBox : Node
                 float k = MathF.Min(w / tw, h / th);
                 float dw = tw * k, dh = th * k;
                 float dx0 = x0 + (w - dw) * 0.5f, dy0 = y0 + (h - dh) * 0.5f;
-                EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, dx0, dy0, dx0 + dw, dy0 + dh, x0, y0, x1, y1, cTop, cBot, gh, user, layer);
+                EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, dx0, dy0, dx0 + dw, dy0 + dh, cx0, cy0, cx1, cy1, cTop, cBot, gh, user, layer);
                 return;
             }
             case SpriteFit.Cover:
@@ -1677,7 +1934,7 @@ public unsafe partial class LayoutBox : Node
                 float k = MathF.Max(w / tw, h / th);
                 float dw = tw * k, dh = th * k;
                 float dx0 = x0 + (w - dw) * 0.5f, dy0 = y0 + (h - dh) * 0.5f;
-                EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, dx0, dy0, dx0 + dw, dy0 + dh, x0, y0, x1, y1, cTop, cBot, gh, user, layer);
+                EmitSpriteCell(q, mat, world, in sp, 0f, 0f, tw, th, dx0, dy0, dx0 + dw, dy0 + dh, cx0, cy0, cx1, cy1, cTop, cBot, gh, user, layer);
                 return;
             }
             default: // Tile
@@ -1698,7 +1955,7 @@ public unsafe partial class LayoutBox : Node
                     {
                         float tx0 = x0 + c * tw;
                         EmitSpriteCell(q, mat, world, in sp, 0f, 0f, sp.LW, sp.LH, tx0, ty0, tx0 + tw, ty0 + th,
-                            x0, y0, x1, y1, cTop, cBot, gh, user, layer);
+                            cx0, cy0, cx1, cy1, cTop, cBot, gh, user, layer);
                     }
                 }
                 return;
@@ -1817,7 +2074,8 @@ public unsafe partial class LayoutBox : Node
         Mat4 m = world;
         float cx = (qx0 + qx1) * 0.5f, cy = (qy0 + qy1) * 0.5f;
         float sx = qx1 - qx0, sy = qy1 - qy0;
-        if (world.m[1] == 0f && world.m[4] == 0f && world.m[2] == 0f && world.m[6] == 0f)
+        if (world.m[1] == 0f && world.m[4] == 0f && world.m[2] == 0f && world.m[6] == 0f
+            && world.m[3] == 0f && world.m[7] == 0f && world.m[15] == 1f)
         {
             // Eksen-hizali: komsu quad'larin ORTAK kenari GPU'da merkez±boyut/2 olarak ayri
             // ayri hesaplanir; bit-esit cikmazsa alt-piksel izgarasinda farkli hucreye dusup
@@ -1833,14 +2091,26 @@ public unsafe partial class LayoutBox : Node
             m.m[12] += m.m[0] * cx + m.m[4] * cy;
             m.m[13] += m.m[1] * cx + m.m[5] * cy;
             m.m[14] += m.m[2] * cx + m.m[6] * cy;
-            m.m[0] *= sx; m.m[1] *= sx; m.m[2] *= sx;
-            m.m[4] *= sy; m.m[5] *= sy; m.m[6] *= sy;
+            m.m[15] += m.m[3] * cx + m.m[7] * cy;
+            m.m[0] *= sx; m.m[1] *= sx; m.m[2] *= sx; m.m[3] *= sx;
+            m.m[4] *= sy; m.m[5] *= sy; m.m[6] *= sy; m.m[7] *= sy;
         }
-        // LOCALUV penceresi: parca kutu icinde nerede (uv.y=1 ust kenar; golge
-        // parcalari kutu disina tasabilir -> 0..1 disi degerler normal).
-        var fxRect = new Vec4((qx0 - _fxX0) * _fxInvW, (_fxY1 - qy1) * _fxInvH, sx * _fxInvW, sy * _fxInvH);
+        // LOCALUV penceresi: _cutOn acikken kutu merkezine gore px (y-up, ShadowCut/ImageClip);
+        // degilse parcanin kutu icindeki 0..1 penceresi (.fx zinciri).
+        Vec4 fxRect;
+        Vec4 fxp;
+        if (_cutOn)
+        {
+            fxRect = new Vec4(qx0 - _cutCx, _cutCy - qy1, sx, sy);
+            fxp = _cutFxp;
+        }
+        else
+        {
+            fxRect = new Vec4((qx0 - _fxX0) * _fxInvW, (_fxY1 - qy1) * _fxInvH, sx * _fxInvW, sy * _fxInvH);
+            fxp = _fxOverrideOn ? _fxOverride : FxParams;
+        }
         // tint koseleri uv uzayinda: 0=BL 1=BR 2=TR 3=TL (ust kenar = uv.y=1)
-        q.DrawMesh(Mesh.Quad(), mat, in m, cBL, cBR, cTR, cTL, in user, in FxParams, in fxRect, u0, v0, u1, v1, layer);
+        q.DrawMesh(Mesh.Quad(), mat, in m, cBL, cBR, cTR, cTL, in user, in fxp, in fxRect, u0, v0, u1, v1, layer);
     }
 
     const float SnapGrid = 1024f; // 2^10: |deger| < 8192 iken izgara toplamlari tam

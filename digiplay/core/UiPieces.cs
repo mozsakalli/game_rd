@@ -55,10 +55,14 @@ public static unsafe class UiPieces
 
     public const int SolidX = 272, SolidY = 0, SolidSize = 32;
 
-    public const int RegionW = 312, RegionH = 128;
+    // Konusma balonu kuyrugu (Tail) SDF parcasi: 128x128, Fallback 512x128 icine sigar.
+    public const int TailX = 312, TailY = 0, TailSize = 128;
+    public const float TailMargin = 32f, TailWidth = 32f, TailHeight = 64f, TailSpread = 128f;
+
+    public const int RegionW = 440, RegionH = 128;
 
     // Parça içeriği değişince artır: paketleyici hash'ine girer (tüm atlas/sheet'ler yeniden pişer).
-    public const int BakeVersion = 1;
+    public const int BakeVersion = 2;
 
     // Parçaları R8 tampona pişirir (satır 0 üstte, tampon genişliği atlasW). Bake
     // tarafı (editör paketleyici) ve runtime fallback aynı fonksiyonu kullanır.
@@ -70,6 +74,7 @@ public static unsafe class UiPieces
         for (int y = 0; y < SolidSize; y++)
             for (int x = 0; x < SolidSize; x++)
                 atlas[(oy + SolidY + y) * atlasW + ox + SolidX + x] = 255;
+        BakeTail(atlas, atlasW, atlasH, ox + TailX, oy + TailY);
     }
 
     // Parca disina SDF devami (apron): koordinat 0 / size sinirlarinda bilinear
@@ -93,6 +98,39 @@ public static unsafe class UiPieces
                     continue;
                 float d = MathF.Sqrt((x + 0.5f) * (x + 0.5f) + (y + 0.5f) * (y + 0.5f));
                 float v = Math.Clamp(0.5f + (radius - d) / spread, 0f, 1f);
+                atlas[row + ax] = (byte)(v * 255f + 0.5f);
+            }
+        }
+    }
+
+    // Kuyruk (Tail) SDF parcasi: ust isin + icbukey yay + sol isin (core.upm UIPieces.BakeTail paritesi).
+    // 0.5 = kenar, icerisi pozitif, egim 1/TailSpread per texel.
+    static void BakeTail(byte[] atlas, int atlasW, int atlasH, int px, int py)
+    {
+        float T = TailWidth, H = TailHeight, M = TailMargin;
+        float rc = (T * T + H * H) / (2f * T);
+        float cx = T - rc, cy = H;
+        float kx = rc - T;
+        for (int y = -Apron; y < TailSize + Apron; y++)
+        {
+            int ay = py + y;
+            if (ay < 0 || ay >= atlasH)
+                continue;
+            int row = ay * atlasW;
+            for (int x = -Apron; x < TailSize + Apron; x++)
+            {
+                int ax = px + x;
+                if (ax < 0 || ax >= atlasW)
+                    continue;
+                float lx = x + 0.5f - M, ly = y + 0.5f - M;
+                float dTop = lx >= 0f ? MathF.Abs(ly) : MathF.Sqrt(lx * lx + ly * ly);
+                float dLeft = ly >= H ? MathF.Abs(lx - T) : MathF.Sqrt((lx - T) * (lx - T) + (ly - H) * (ly - H));
+                float vx = lx - cx, vy = ly - cy, len = MathF.Sqrt(vx * vx + vy * vy);
+                bool onArc = vy <= 0f && vx > 0f && -vy * kx <= H * vx;
+                float d = MathF.Min(dTop, dLeft);
+                if (onArc) d = MathF.Min(d, MathF.Abs(len - rc));
+                bool inside = ly >= 0f && (lx >= T || (ly <= H && lx >= cx && len >= rc));
+                float v = Math.Clamp(0.5f + (inside ? d : -d) / TailSpread, 0f, 1f);
                 atlas[row + ax] = (byte)(v * 255f + 0.5f);
             }
         }
@@ -192,4 +230,85 @@ public static unsafe class UiPieces
         Shader = UiShader,
         SortMode = SortMode.Transparent,
     };
+
+    // ShadowOuterOnly varyanti: temel UiShader'a DOKUNMAZ, normal kutulara 0 maliyet.
+    // Yalniz shadowOuterOnly=true olan kutunun golge quad'larinda kullanilir: mevcut
+    // LOCALUV (kutu merkezine gore px, y-up) ve FXP (hw, hh, pack(rTL,rTR), pack(rBL,rBR))
+    // kanallariyla kutunun kendi rounded-rect'ini golgeden cikarir (ekstra attribute YOK).
+    public const string ShadowCutFragment =
+        "VEC4 fs_main(VEC2 uv, VEC4 color) {\n" +
+        "  VEC4 t = SAMPLE(tex, uv);\n" +
+        "  FLOAT d = t.a;\n" +
+        "  FLOAT c = USER.y != 0.0 ? abs(USER.y) : 0.5;\n" +
+        "  FLOAT a;\n" +
+        "  if (USER.x > 0.0) {\n" +
+        "    a = smoothstep(c - USER.x, c + USER.x, d);\n" +
+        "  } else {\n" +
+        "    FLOAT w = max(FWIDTH(d), 1e-5);\n" +
+        "    a = SATURATE((d - c) / w + 0.5);\n" +
+        "  }\n" +
+        "  FLOAT rPair = LOCALUV.y > 0.0 ? FXP.z : FXP.w;\n" +
+        "  FLOAT rHi = floor(rPair / 4096.0);\n" +
+        "  FLOAT rLo = rPair - rHi * 4096.0;\n" +
+        "  FLOAT r = (LOCALUV.x < 0.0 ? rHi : rLo) * 0.25;\n" +
+        "  VEC2 q = abs(LOCALUV) - FXP.xy + r;\n" +
+        "  FLOAT dist = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n" +
+        "  FLOAT cov = SATURATE(0.5 - dist / max(FWIDTH(dist), 1e-5));\n" +
+        "  return VEC4(color.rgb, a * (1.0 - cov) * color.a);\n" +
+        "}";
+
+    static Shader _shadowCutShader;
+    public static Shader ShadowCutShader => _shadowCutShader ??= Shader.CreateEffect(ShadowCutFragment);
+
+    static Material _shadowCutMaterial;
+    internal static Material ShadowCutMaterialFor(Texture tex)
+    {
+        var m = _shadowCutMaterial ??= new Material
+        {
+            MainTexture = Fallback.Tex,
+            Shader = ShadowCutShader,
+            SortMode = SortMode.Transparent,
+        };
+        m.MainTexture = tex;
+        return m;
+    }
+
+    // Iki kose yaricapini 0.25px hassasiyetle tek float32'ye (24-bit mantissa) kayipsiz paketler (0..1023.75 px).
+    internal static float PackRadiusPair(float rLeft, float rRight)
+    {
+        float hi = MathF.Min(MathF.Round(MathF.Max(rLeft, 0f) * 4f), 4095f);
+        float lo = MathF.Min(MathF.Round(MathF.Max(rRight, 0f) * 4f), 4095f);
+        return hi * 4096f + lo;
+    }
+
+    // Image Fill rounded-rect kirpma varyanti: tek doku (2. sampler YOK), sifir branch,
+    // ~8 ALU. LOCALUV = ic kutu merkezine gore px (y-up), FXP = (hw, hh, pack(TL,TR), pack(BL,BR)).
+    public const string ImageClipFragment =
+        "VEC4 fs_main(VEC2 uv, VEC4 color) {\n" +
+        "  VEC4 c = SAMPLE(tex, uv) * color;\n" +
+        "  FLOAT rPair = LOCALUV.y > 0.0 ? FXP.z : FXP.w;\n" +
+        "  FLOAT rHi = floor(rPair / 4096.0);\n" +
+        "  FLOAT rLo = rPair - rHi * 4096.0;\n" +
+        "  FLOAT r = (LOCALUV.x < 0.0 ? rHi : rLo) * 0.25;\n" +
+        "  VEC2 q = abs(LOCALUV) - FXP.xy + r;\n" +
+        "  FLOAT dist = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n" +
+        "  FLOAT cov = SATURATE(0.5 - dist / max(FWIDTH(dist), 1e-5));\n" +
+        "  return VEC4(c.rgb, c.a * cov);\n" +
+        "}";
+
+    static Shader _imageClipShader;
+    public static Shader ImageClipShader => _imageClipShader ??= Shader.CreateEffect(ImageClipFragment);
+
+    static Material _imageClipMaterial;
+    internal static Material ImageClipMaterialFor(Texture tex)
+    {
+        var m = _imageClipMaterial ??= new Material
+        {
+            MainTexture = Fallback.Tex,
+            Shader = ImageClipShader,
+            SortMode = SortMode.Transparent,
+        };
+        m.MainTexture = tex;
+        return m;
+    }
 }

@@ -1,0 +1,3 @@
+[js] [LOG] app:open
+[watch] File changed -> hot-reloading index.html
+[js] [LOG] app:open
